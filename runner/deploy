@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+if (($#)); then
+  product_file=$(realpath -- "$1")
+  set -- "$product_file"
+fi
+cd "$(dirname "$0")"
+umask 077
+if [[ ! -f .state/actor-control.json ]]; then
+  echo 'Run runner/start and wait for "Actors ready" first.' >&2
+  exit 1
+fi
+echo "Requesting setup access for $(basename "$0")"
+exec flock --no-fork .state/actor-setup.lock node actors/commands.mjs deploy "$@"

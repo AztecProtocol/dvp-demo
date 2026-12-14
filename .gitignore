@@ -1,0 +1,10 @@
+.superpowers/
+dvp-flows-overview-handoff.zip
+dvp-flows-overview/spec/tools/
+dvp-flows-overview/spec/states/
+__pycache__/
+.claude/
+CLAUDE.md
+CLAUDE.local.md
+deploy/aws/
+milestone-tests/

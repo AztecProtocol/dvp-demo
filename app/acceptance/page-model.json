@@ -1,0 +1,832 @@
+{
+  "source": "dvp-flows-overview/spec/check_model.py, the mirror of DvPFlow.tla",
+  "constants": {
+    "L": 1000000,
+    "F": 1100000,
+    "P": 1009174,
+    "C": 10000000,
+    "D0": 200000,
+    "S0": 1500000,
+    "F0": 100000,
+    "A": 880000,
+    "R": 888800,
+    "LC": 4000000
+  },
+  "loan": {
+    "fee": 8800
+  },
+  "actions": [
+    "ApproveMint",
+    "SettleOrigination",
+    "Cancel",
+    "SetAllowance",
+    "Pledge",
+    "Redeem",
+    "Mature",
+    "MakeRepayment",
+    "SettleMaturity"
+  ],
+  "states": [
+    {
+      "pc": "Start",
+      "bal": {
+        "Debtor": 200000,
+        "SCD": 1500000,
+        "FIDC": 100000,
+        "Lender": 0
+      },
+      "allowance": 10000000,
+      "credit": 4000000,
+      "held": 0,
+      "ccb": "None",
+      "nullifiers": [],
+      "cancelled": false,
+      "matured": false
+    },
+    {
+      "pc": "Signed",
+      "bal": {
+        "Debtor": 200000,
+        "SCD": 1500000,
+        "FIDC": 100000,
+        "Lender": 0
+      },
+      "allowance": 10000000,
+      "credit": 4000000,
+      "held": 0,
+      "ccb": "None",
+      "nullifiers": [
+        "approved"
+      ],
+      "cancelled": false,
+      "matured": false
+    },
+    {
+      "pc": "Start",
+      "bal": {
+        "Debtor": 200000,
+        "SCD": 1500000,
+        "FIDC": 10100000,
+        "Lender": 0
+      },
+      "allowance": 0,
+      "credit": 4000000,
+      "held": 0,
+      "ccb": "None",
+      "nullifiers": [],
+      "cancelled": true,
+      "matured": false
+    },
+    {
+      "pc": "Settled",
+      "bal": {
+        "Debtor": 1200000,
+        "SCD": 1509174,
+        "FIDC": 100000,
+        "Lender": 0
+      },
+      "allowance": 8990826,
+      "credit": 4000000,
+      "held": 0,
+      "ccb": "FIDC",
+      "nullifiers": [
+        "approved",
+        "minted"
+      ],
+      "cancelled": false,
+      "matured": false
+    },
+    {
+      "pc": "Signed",
+      "bal": {
+        "Debtor": 200000,
+        "SCD": 1500000,
+        "FIDC": 10100000,
+        "Lender": 0
+      },
+      "allowance": 0,
+      "credit": 4000000,
+      "held": 0,
+      "ccb": "None",
+      "nullifiers": [
+        "approved"
+      ],
+      "cancelled": true,
+      "matured": false
+    },
+    {
+      "pc": "Pledged",
+      "bal": {
+        "Debtor": 1200000,
+        "SCD": 1509174,
+        "FIDC": 980000,
+        "Lender": 0
+      },
+      "allowance": 8990826,
+      "credit": 3120000,
+      "held": 0,
+      "ccb": "Pledged",
+      "nullifiers": [
+        "approved",
+        "minted"
+      ],
+      "cancelled": false,
+      "matured": false
+    },
+    {
+      "pc": "Redeemed",
+      "bal": {
+        "Debtor": 1200000,
+        "SCD": 1509174,
+        "FIDC": 91200,
+        "Lender": 888800
+      },
+      "allowance": 8990826,
+      "credit": 3120000,
+      "held": 0,
+      "ccb": "FIDC",
+      "nullifiers": [
+        "approved",
+        "minted"
+      ],
+      "cancelled": false,
+      "matured": false
+    },
+    {
+      "pc": "Redeemed",
+      "bal": {
+        "Debtor": 1200000,
+        "SCD": 1509174,
+        "FIDC": 91200,
+        "Lender": 888800
+      },
+      "allowance": 8990826,
+      "credit": 3120000,
+      "held": 0,
+      "ccb": "FIDC",
+      "nullifiers": [
+        "approved",
+        "minted"
+      ],
+      "cancelled": false,
+      "matured": true
+    },
+    {
+      "pc": "Repaid",
+      "bal": {
+        "Debtor": 100000,
+        "SCD": 1509174,
+        "FIDC": 91200,
+        "Lender": 888800
+      },
+      "allowance": 8990826,
+      "credit": 3120000,
+      "held": 1100000,
+      "ccb": "FIDC",
+      "nullifiers": [
+        "approved",
+        "minted",
+        "repayMarker"
+      ],
+      "cancelled": false,
+      "matured": false
+    },
+    {
+      "pc": "Repaid",
+      "bal": {
+        "Debtor": 100000,
+        "SCD": 1509174,
+        "FIDC": 91200,
+        "Lender": 888800
+      },
+      "allowance": 8990826,
+      "credit": 3120000,
+      "held": 1100000,
+      "ccb": "FIDC",
+      "nullifiers": [
+        "approved",
+        "minted",
+        "repayMarker"
+      ],
+      "cancelled": false,
+      "matured": true
+    },
+    {
+      "pc": "Closed",
+      "bal": {
+        "Debtor": 100000,
+        "SCD": 1509174,
+        "FIDC": 1191200,
+        "Lender": 888800
+      },
+      "allowance": 8990826,
+      "credit": 3120000,
+      "held": 0,
+      "ccb": "Burnt",
+      "nullifiers": [
+        "approved",
+        "claimed",
+        "minted",
+        "repayMarker"
+      ],
+      "cancelled": false,
+      "matured": true
+    }
+  ],
+  "transitions": [
+    {
+      "from": 0,
+      "action": "ApproveMint",
+      "enabled": true,
+      "to": 1
+    },
+    {
+      "from": 0,
+      "action": "SettleOrigination",
+      "enabled": false,
+      "to": 0
+    },
+    {
+      "from": 0,
+      "action": "Cancel",
+      "enabled": true,
+      "to": 2
+    },
+    {
+      "from": 0,
+      "action": "SetAllowance",
+      "enabled": false,
+      "to": 0
+    },
+    {
+      "from": 0,
+      "action": "Pledge",
+      "enabled": false,
+      "to": 0
+    },
+    {
+      "from": 0,
+      "action": "Redeem",
+      "enabled": false,
+      "to": 0
+    },
+    {
+      "from": 0,
+      "action": "Mature",
+      "enabled": false,
+      "to": 0
+    },
+    {
+      "from": 0,
+      "action": "MakeRepayment",
+      "enabled": false,
+      "to": 0
+    },
+    {
+      "from": 0,
+      "action": "SettleMaturity",
+      "enabled": false,
+      "to": 0
+    },
+    {
+      "from": 1,
+      "action": "ApproveMint",
+      "enabled": false,
+      "to": 1
+    },
+    {
+      "from": 1,
+      "action": "SettleOrigination",
+      "enabled": true,
+      "to": 3
+    },
+    {
+      "from": 1,
+      "action": "Cancel",
+      "enabled": true,
+      "to": 4
+    },
+    {
+      "from": 1,
+      "action": "SetAllowance",
+      "enabled": false,
+      "to": 1
+    },
+    {
+      "from": 1,
+      "action": "Pledge",
+      "enabled": false,
+      "to": 1
+    },
+    {
+      "from": 1,
+      "action": "Redeem",
+      "enabled": false,
+      "to": 1
+    },
+    {
+      "from": 1,
+      "action": "Mature",
+      "enabled": false,
+      "to": 1
+    },
+    {
+      "from": 1,
+      "action": "MakeRepayment",
+      "enabled": false,
+      "to": 1
+    },
+    {
+      "from": 1,
+      "action": "SettleMaturity",
+      "enabled": false,
+      "to": 1
+    },
+    {
+      "from": 2,
+      "action": "ApproveMint",
+      "enabled": true,
+      "to": 4
+    },
+    {
+      "from": 2,
+      "action": "SettleOrigination",
+      "enabled": false,
+      "to": 2
+    },
+    {
+      "from": 2,
+      "action": "Cancel",
+      "enabled": false,
+      "to": 2
+    },
+    {
+      "from": 2,
+      "action": "SetAllowance",
+      "enabled": true,
+      "to": 0
+    },
+    {
+      "from": 2,
+      "action": "Pledge",
+      "enabled": false,
+      "to": 2
+    },
+    {
+      "from": 2,
+      "action": "Redeem",
+      "enabled": false,
+      "to": 2
+    },
+    {
+      "from": 2,
+      "action": "Mature",
+      "enabled": false,
+      "to": 2
+    },
+    {
+      "from": 2,
+      "action": "MakeRepayment",
+      "enabled": false,
+      "to": 2
+    },
+    {
+      "from": 2,
+      "action": "SettleMaturity",
+      "enabled": false,
+      "to": 2
+    },
+    {
+      "from": 3,
+      "action": "ApproveMint",
+      "enabled": false,
+      "to": 3
+    },
+    {
+      "from": 3,
+      "action": "SettleOrigination",
+      "enabled": false,
+      "to": 3
+    },
+    {
+      "from": 3,
+      "action": "Cancel",
+      "enabled": false,
+      "to": 3
+    },
+    {
+      "from": 3,
+      "action": "SetAllowance",
+      "enabled": false,
+      "to": 3
+    },
+    {
+      "from": 3,
+      "action": "Pledge",
+      "enabled": true,
+      "to": 5
+    },
+    {
+      "from": 3,
+      "action": "Redeem",
+      "enabled": false,
+      "to": 3
+    },
+    {
+      "from": 3,
+      "action": "Mature",
+      "enabled": false,
+      "to": 3
+    },
+    {
+      "from": 3,
+      "action": "MakeRepayment",
+      "enabled": false,
+      "to": 3
+    },
+    {
+      "from": 3,
+      "action": "SettleMaturity",
+      "enabled": false,
+      "to": 3
+    },
+    {
+      "from": 4,
+      "action": "ApproveMint",
+      "enabled": false,
+      "to": 4
+    },
+    {
+      "from": 4,
+      "action": "SettleOrigination",
+      "enabled": false,
+      "to": 4
+    },
+    {
+      "from": 4,
+      "action": "Cancel",
+      "enabled": false,
+      "to": 4
+    },
+    {
+      "from": 4,
+      "action": "SetAllowance",
+      "enabled": true,
+      "to": 1
+    },
+    {
+      "from": 4,
+      "action": "Pledge",
+      "enabled": false,
+      "to": 4
+    },
+    {
+      "from": 4,
+      "action": "Redeem",
+      "enabled": false,
+      "to": 4
+    },
+    {
+      "from": 4,
+      "action": "Mature",
+      "enabled": false,
+      "to": 4
+    },
+    {
+      "from": 4,
+      "action": "MakeRepayment",
+      "enabled": false,
+      "to": 4
+    },
+    {
+      "from": 4,
+      "action": "SettleMaturity",
+      "enabled": false,
+      "to": 4
+    },
+    {
+      "from": 5,
+      "action": "ApproveMint",
+      "enabled": false,
+      "to": 5
+    },
+    {
+      "from": 5,
+      "action": "SettleOrigination",
+      "enabled": false,
+      "to": 5
+    },
+    {
+      "from": 5,
+      "action": "Cancel",
+      "enabled": false,
+      "to": 5
+    },
+    {
+      "from": 5,
+      "action": "SetAllowance",
+      "enabled": false,
+      "to": 5
+    },
+    {
+      "from": 5,
+      "action": "Pledge",
+      "enabled": false,
+      "to": 5
+    },
+    {
+      "from": 5,
+      "action": "Redeem",
+      "enabled": true,
+      "to": 6
+    },
+    {
+      "from": 5,
+      "action": "Mature",
+      "enabled": false,
+      "to": 5
+    },
+    {
+      "from": 5,
+      "action": "MakeRepayment",
+      "enabled": false,
+      "to": 5
+    },
+    {
+      "from": 5,
+      "action": "SettleMaturity",
+      "enabled": false,
+      "to": 5
+    },
+    {
+      "from": 6,
+      "action": "ApproveMint",
+      "enabled": false,
+      "to": 6
+    },
+    {
+      "from": 6,
+      "action": "SettleOrigination",
+      "enabled": false,
+      "to": 6
+    },
+    {
+      "from": 6,
+      "action": "Cancel",
+      "enabled": false,
+      "to": 6
+    },
+    {
+      "from": 6,
+      "action": "SetAllowance",
+      "enabled": false,
+      "to": 6
+    },
+    {
+      "from": 6,
+      "action": "Pledge",
+      "enabled": false,
+      "to": 6
+    },
+    {
+      "from": 6,
+      "action": "Redeem",
+      "enabled": false,
+      "to": 6
+    },
+    {
+      "from": 6,
+      "action": "Mature",
+      "enabled": true,
+      "to": 7
+    },
+    {
+      "from": 6,
+      "action": "MakeRepayment",
+      "enabled": true,
+      "to": 8
+    },
+    {
+      "from": 6,
+      "action": "SettleMaturity",
+      "enabled": false,
+      "to": 6
+    },
+    {
+      "from": 7,
+      "action": "ApproveMint",
+      "enabled": false,
+      "to": 7
+    },
+    {
+      "from": 7,
+      "action": "SettleOrigination",
+      "enabled": false,
+      "to": 7
+    },
+    {
+      "from": 7,
+      "action": "Cancel",
+      "enabled": false,
+      "to": 7
+    },
+    {
+      "from": 7,
+      "action": "SetAllowance",
+      "enabled": false,
+      "to": 7
+    },
+    {
+      "from": 7,
+      "action": "Pledge",
+      "enabled": false,
+      "to": 7
+    },
+    {
+      "from": 7,
+      "action": "Redeem",
+      "enabled": false,
+      "to": 7
+    },
+    {
+      "from": 7,
+      "action": "Mature",
+      "enabled": false,
+      "to": 7
+    },
+    {
+      "from": 7,
+      "action": "MakeRepayment",
+      "enabled": true,
+      "to": 9
+    },
+    {
+      "from": 7,
+      "action": "SettleMaturity",
+      "enabled": false,
+      "to": 7
+    },
+    {
+      "from": 8,
+      "action": "ApproveMint",
+      "enabled": false,
+      "to": 8
+    },
+    {
+      "from": 8,
+      "action": "SettleOrigination",
+      "enabled": false,
+      "to": 8
+    },
+    {
+      "from": 8,
+      "action": "Cancel",
+      "enabled": false,
+      "to": 8
+    },
+    {
+      "from": 8,
+      "action": "SetAllowance",
+      "enabled": false,
+      "to": 8
+    },
+    {
+      "from": 8,
+      "action": "Pledge",
+      "enabled": false,
+      "to": 8
+    },
+    {
+      "from": 8,
+      "action": "Redeem",
+      "enabled": false,
+      "to": 8
+    },
+    {
+      "from": 8,
+      "action": "Mature",
+      "enabled": true,
+      "to": 9
+    },
+    {
+      "from": 8,
+      "action": "MakeRepayment",
+      "enabled": false,
+      "to": 8
+    },
+    {
+      "from": 8,
+      "action": "SettleMaturity",
+      "enabled": false,
+      "to": 8
+    },
+    {
+      "from": 9,
+      "action": "ApproveMint",
+      "enabled": false,
+      "to": 9
+    },
+    {
+      "from": 9,
+      "action": "SettleOrigination",
+      "enabled": false,
+      "to": 9
+    },
+    {
+      "from": 9,
+      "action": "Cancel",
+      "enabled": false,
+      "to": 9
+    },
+    {
+      "from": 9,
+      "action": "SetAllowance",
+      "enabled": false,
+      "to": 9
+    },
+    {
+      "from": 9,
+      "action": "Pledge",
+      "enabled": false,
+      "to": 9
+    },
+    {
+      "from": 9,
+      "action": "Redeem",
+      "enabled": false,
+      "to": 9
+    },
+    {
+      "from": 9,
+      "action": "Mature",
+      "enabled": false,
+      "to": 9
+    },
+    {
+      "from": 9,
+      "action": "MakeRepayment",
+      "enabled": false,
+      "to": 9
+    },
+    {
+      "from": 9,
+      "action": "SettleMaturity",
+      "enabled": true,
+      "to": 10
+    },
+    {
+      "from": 10,
+      "action": "ApproveMint",
+      "enabled": false,
+      "to": 10
+    },
+    {
+      "from": 10,
+      "action": "SettleOrigination",
+      "enabled": false,
+      "to": 10
+    },
+    {
+      "from": 10,
+      "action": "Cancel",
+      "enabled": false,
+      "to": 10
+    },
+    {
+      "from": 10,
+      "action": "SetAllowance",
+      "enabled": false,
+      "to": 10
+    },
+    {
+      "from": 10,
+      "action": "Pledge",
+      "enabled": false,
+      "to": 10
+    },
+    {
+      "from": 10,
+      "action": "Redeem",
+      "enabled": false,
+      "to": 10
+    },
+    {
+      "from": 10,
+      "action": "Mature",
+      "enabled": false,
+      "to": 10
+    },
+    {
+      "from": 10,
+      "action": "MakeRepayment",
+      "enabled": false,
+      "to": 10
+    },
+    {
+      "from": 10,
+      "action": "SettleMaturity",
+      "enabled": false,
+      "to": 10
+    }
+  ]
+}

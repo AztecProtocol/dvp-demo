@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+umask 077
+case "${1:-}" in
+  --url) echo http://localhost:5173/; exit 0 ;;
+  "") ;;
+  *) echo 'Usage: runner/start [--url]' >&2; exit 2 ;;
+esac
+mkdir -p .state
+exec 9>.state/start.lock
+if ! flock -n 9; then
+  echo 'The demo is already running.' >&2
+  echo http://localhost:5173/; exit 0
+fi
+echo 'Starting the local demo. The frontend will be available at http://localhost:5173/'
+exec node actors/start.mjs

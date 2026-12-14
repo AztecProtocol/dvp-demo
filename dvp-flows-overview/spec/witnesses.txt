@@ -1,0 +1,39 @@
+
+W_AllClosed|MCProtocol.tla|MCAdversary.cfg||A loan goes from approval to repayment in the model where each party can do anything.
+W_AllClosed|MCProtocol.tla|MCTwoLoans.cfg||The same for two loans.
+W_AllClosed|MCProtocol.tla|MCAdversaryFwd.cfg|Commitment = 100000|The same in the forward flow, when the commitment covers the two loans.
+W_NoForceRedeem|MCProtocol.tla|MCRegulator.cfg||Force redeem (REGULATOR.md): the holder is Frozen, the Regulator takes the CCB, claims, and pays the holder.
+
+W_FrozenPartyNotSettled|MCProtocol.tla|MCRegulator.cfg||Plan, risk 2: a Debtor or an FIDC that is Frozen after its own step is still Settled.
+W_MoneyFrozenHolderCannotClaim|MCProtocol.tla|MCRegulator.cfg||Plan, risk 13: a holder Frozen only in the money contract still claims the repayment.
+W_FidcPaysAgreedPrice|MCProtocol.tla|MCAdversary.cfg|SetAsides <- TwoNoteSetAsides|Plan, risk 16: with two Pending Notes of different amounts under one lock, the SCD takes the larger one.
+W_OnlyDebtorRepays|MCProtocol.tla|MCAdversary.cfg||Plan, risk 15: another party makes the repayment, and the holder is paid.
+DebtorProtected|MCProtocol.tla|MCAdversary.cfg|Approvals <- RogueApprovals|Plan, risk 4: a Debtor that names another address as the settlement contract gets a CCB minted and is paid nothing.
+W_ReleaseDeliversCCB|MCProtocol.tla|MCAdversary.cfg|SetAsides <- RogueSetAsides|An FIDC that names the SCD, not the Settlement contract, in the lock loses the price and gets no CCB.
+W_NoStuckDeposit|MCProtocol.tla|MCAdversary.cfg|Deposits <- WrongDeposits;Withdrawals = {}|Plan, risk 1: no party can claim a deposit of the wrong amount. Only the Regulator can recover it.
+DebtorNeverLearnsHolder|MCProtocol.tla|MCAdversary.cfg|PublicFeePayer = TRUE|Plan, risk 10: a holder that pays the fee of its claim in public shows its address to the Debtor.
+W_AllowanceNeverShort|MCProtocol.tla|MCAdversaryFwd.cfg||Forward flow: the commitment is used up, and a loan that the Debtor approved cannot be Settled.
+PageRefinement|MCProtocol.tla|MCPage.cfg|SPECIFICATION Spec|The order of the page is not the order of the protocol: the protocol permits a step that the page does not (for example a Cancel of the commitment after the Settle).
+
+W_FrozenMovesNoMoney|MCProtocol.tla|MCRegulatorDeposit.cfg||A party deposits under its own lock. The Regulator freezes it, and does not use force_release_repayment. The party then releases the deposit to another party.
+W_ReleaseDeliversCCB|MCProtocol.tla|MCAdversary.cfg|SetAsides <- FakeCcbSetAsides|An FIDC whose lock names another contract as the CCB contract loses the price and gets no real CCB.
+FidcProtected|MCProtocol.tla|MCAdversaryFwd.cfg|CriteriaBindCcb = FALSE|Forward flow: if the criteria of the commitment do not name the CCB contract, the SCD draws the price down with a contract of its own and the FIDC gets no real CCB.
+W_DebtorPaidAgreedAmount|MCProtocol.tla|MCAdversary.cfg|Approvals <- TwoApprovals|A Debtor that approves one loan two times, with two loan amounts, is paid the smaller one.
+W_NoStuckDeposit|MCProtocol.tla|MCAdversary.cfg||No party can claim a deposit with the correct lock and amount when the CCB is never minted, because the Debtor withdrew the approval.
+W_NoStuckDeposit|MCProtocol.tla|MCAdversary.cfg|Withdrawals = {}|No party can claim a deposit with the correct lock and amount when the holder burns the CCB directly, not through the Settlement.
+W_BurnNeedsRepayment|MCProtocol.tla|MCAdversary.cfg||A holder can burn its CCB directly at any time. It receives no repayment.
+W_FrozenMovesNoMoney|MCProtocol.tla|MCRegulatorDeposit.cfg|Deposits <- HonestDeposits|The same with a Pending Note: a Frozen Maker releases a note that it made under its own lock, and the Taker is paid.
+
+W_StuckDepositNeverRecovered|MCProtocol.tla|MCRegulatorDeposit.cfg||The Regulator releases a deposit of the wrong amount, which no party can claim.
+W_NoForcedReturn|MCProtocol.tla|MCRegulatorDeposit.cfg||The Regulator freezes a party and returns to it the deposit that it made under its own lock. The party can then not release it to another party.
+
+W_NoCloseAfterRedeem|MCProtocol.tla|MCLending.cfg||Collateral phase: a loan goes from approval through a pledge and a redeem to repayment in the model where each party can do anything.
+W_LenderNeverTakesCcb|MCProtocol.tla|MCLending.cfg||DECISIONS.md, decision 23: an FIDC that does not redeem loses the CCB to the Lender after the maturity date.
+W_LenderNeverCollects|MCProtocol.tla|MCLending.cfg||The Lender that took the CCB claims the repayment of the Debtor as the holder.
+W_RedeemOnlyBeforeMaturity|MCProtocol.tla|MCLending.cfg||DECISIONS.md, decision 23: the redeem has no time limit. It works after the maturity date, until the Lender takes the CCB.
+W_AdvanceNeedsRealCcb|MCProtocol.tla|MCLending.cfg|CriteriaBindCcb = FALSE|If the criteria of the Lender's commitment do not name the CCB contract, the FIDC draws the advance with a contract of its own and pledges nothing.
+W_FrozenFidcKeepsCollateral|MCProtocol.tla|MCLendingRegulator.cfg||DECISIONS.md, decision 23: an FIDC that is Frozen in the money contract cannot redeem, and the Lender takes the CCB.
+W_FrozenPledgerKeepsPledge|MCProtocol.tla|MCLendingRegulator.cfg||A pledged CCB leaves a pledger that was Frozen after the pledge: the Lender takes it, or the pledger releases a direct pledge to the party that it named. The same class as DECISIONS.md, decision 9.
+W_RegulatorNeverReleasesPledge|MCProtocol.tla|MCLendingRegulator.cfg||The Regulator releases a pledged CCB with force_release_pledge. force_transfer does not reach it.
+W_RecordAlwaysMatches|MCProtocol.tla|MCLendingRegulator.cfg||DECISIONS.md, decision 25: after force_release_pledge the Loan Note stays, and after force_close the Pledge Note stays. The CCB Authority calls the first and the Lending Authority the second (decision 26), so the two authorities act together.
+W_AuthorityNeverClosesALoan|MCProtocol.tla|MCLendingRegulator.cfg||The Lending Authority removes a Loan Note with force_close. The CCB does not move.

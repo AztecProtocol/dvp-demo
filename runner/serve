@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+umask 077
+mkdir -p .state
+exec 9>.state/start.lock
+if ! flock -n 9; then
+  echo 'The demo is already running.' >&2
+  exit 1
+fi
+if [[ ! -f ../app/dist/index.html || "${DVP_REBUILD_PAGE:-0}" == 1 ]]; then
+  npm --prefix ../app run build:demo
+fi
+exec node serve.mjs

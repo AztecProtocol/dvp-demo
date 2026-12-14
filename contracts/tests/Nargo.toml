@@ -1,0 +1,12 @@
+[package]
+name = "dvp_test"
+type = "lib"
+
+[dependencies]
+aztec = { git = "https://github.com/aztec-labs-eng/aztec-nr", tag = "v6.0.0", directory = "aztec" }
+compressed_string = { git = "https://github.com/aztec-labs-eng/aztec-nr", tag = "v6.0.0", directory = "compressed-string" }
+stablecoin = { path = "../stablecoin" }
+ccb = { path = "../ccb" }
+compliance = { path = "../compliance" }
+settlement = { path = "../settlement" }
+lending = { path = "../lending" }

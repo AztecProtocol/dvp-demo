@@ -1,0 +1,126 @@
+
+p-settle-keeps-allowance|DvPFlow.tla|s/allowance' = allowance - P/allowance' = allowance/|DvPFlow.tla|DvPFlow.cfg|Conservation|
+p-scd-keeps-the-loan-amount|DvPFlow.tla|s/!\["SCD"\] = @ \+ P - L/!["SCD"] = @ + P/|DvPFlow.tla|DvPFlow.cfg|ExpectedValues|
+p-settle-no-minted-nullifier|DvPFlow.tla|s/nullifiers' = nullifiers .cup ."minted"./nullifiers' = nullifiers/|DvPFlow.tla|DvPFlow.cfg|AtomicSettle|
+p-settle-ccb-not-delivered|DvPFlow.tla|s/ccb' = "FIDC"/ccb' = "None"/|DvPFlow.tla|DvPFlow.cfg|AtomicSettle|
+p-mint-without-approval|DvPFlow.tla|/^SettleOrigination ==/,/UNCHANGED/ s/pc = "Signed"/pc \\in {"Start", "Signed"}/;/^  .. "approved" .in nullifiers$/d|DvPFlow.tla|DvPFlow.cfg|MintNeedsApproval|
+p-ccb-before-settle|DvPFlow.tla|/^ApproveMint ==/,/^$/ s/UNCHANGED <<bal, allowance, credit, held, ccb, cancelled, matured>>/ccb' = "FIDC" \/\\ UNCHANGED <<bal, allowance, credit, held, cancelled, matured>>/|DvPFlow.tla|DvPFlow.cfg|NoCCBBeforeSettle|
+p-settle-ignores-commitment|DvPFlow.tla|/draw_down: commitment still live/d;/draw_down: enough allowance/d|DvPFlow.tla|DvPFlow.cfg|TypeOK|
+p-settle-when-cancelled|DvPFlow.tla|/draw_down: commitment still live/d;/draw_down: enough allowance/d|DvPFlow.tla|DvPFlow.cfg|SettleNeedsCommitment|
+p-settle-ignores-cancel-flag|DvPFlow.tla|/draw_down: commitment still live/d|DvPFlow.tla|DvPFlow.cfg|SURVIVES|
+p-cancel-after-settle|DvPFlow.tla|/^Cancel ==/,/UNCHANGED/ s/pc .in .*/pc \\in Stages/|DvPFlow.tla|DvPFlow.cfg|CancelOnlyBeforeSettle|
+p-cancel-keeps-allowance|DvPFlow.tla|/^Cancel ==/,/UNCHANGED/ s/allowance' = 0/allowance' = allowance/|DvPFlow.tla|DvPFlow.cfg|Conservation|
+p-deposit-not-held|DvPFlow.tla|s/held' = held \+ F/held' = held/|DvPFlow.tla|DvPFlow.cfg|Conservation|
+p-deposit-returns-to-debtor|DvPFlow.tla|/^SettleMaturity ==/,/UNCHANGED/ s/!\["FIDC"\] = @ \+ F/!["Debtor"] = @ + F/|DvPFlow.tla|DvPFlow.cfg|DepositIrrevocable|
+p-repay-less|DvPFlow.tla|/^MakeRepayment ==/,/UNCHANGED/ s/@ - F/@ - L/|DvPFlow.tla|DvPFlow.cfg|Conservation|
+p-claim-keeps-held|DvPFlow.tla|s/held' = held - F/held' = held/|DvPFlow.tla|DvPFlow.cfg|NoDoubleClaim|
+p-claim-keeps-ccb|DvPFlow.tla|s/ccb' = "Burnt"/ccb' = "FIDC"/|DvPFlow.tla|DvPFlow.cfg|NoDoubleClaim|
+p-fidc-paid-without-repayment|DvPFlow.tla|/^SettleMaturity ==/,/UNCHANGED/ s/pc = "Repaid"/pc \\in {"Redeemed", "Repaid"}/;/^  .. "repayMarker" .in nullifiers$/d;/^  .. held >= F$/d|DvPFlow.tla|DvPFlow.cfg|RepayBeforeRelease|
+p-debtor-learns-holder|DvPFlow.tla|s/!\["SCD"\]  = @ .cup ."ccbHolder".\]/!["Debtor"] = @ \\cup {"ccbHolder"}]/|DvPFlow.tla|DvPFlow.cfg|DebtorNeverLearnsHolder|
+p-nullifier-removed|DvPFlow.tla|s/nullifiers' = nullifiers .cup ."claimed"./nullifiers' = (nullifiers \\ {"minted"}) \\cup {"claimed"}/|DvPFlow.tla|DvPFlow.cfg|NullifiersMonotone|
+p-claim-before-maturity|DvPFlow.tla|/settle_maturity: the date has passed/d|DvPFlow.tla|DvPFlow.cfg|NoEarlyClaim|
+p-maturity-before-origination|DvPFlow.tla|/^Mature ==/,/UNCHANGED/ s/pc .in .*/pc \\in Stages/|DvPFlow.tla|DvPFlow.cfg|NoEarlyClaim|
+p-deposit-never-enabled|DvPFlow.tla|s/bal\["Debtor"\] >= F/bal["Debtor"] > D0 + L/|DvPFlow.tla|DvPFlowLive.cfg|EventuallyClosed|
+p-maturity-not-fair|DvPFlow.tla|/WF_vars\(Mature\)$/d|DvPFlow.tla|DvPFlowFair.cfg|EventuallyClosed|
+p-settle-not-fair|DvPFlow.tla|s/SF_vars\(SettleOrigination\)/WF_vars(SettleOrigination)/|DvPFlow.tla|DvPFlowFair.cfg|EventuallyClosed|
+p-pledge-keeps-the-ccb|DvPFlow.tla|/^Pledge ==/,/UNCHANGED/ s/ccb' = "Pledged"/ccb' = "FIDC"/|DvPFlow.tla|DvPFlow.cfg|AtomicPledge|
+p-advance-not-from-commitment|DvPFlow.tla|/^Pledge ==/,/UNCHANGED/ s/credit' = credit - A/credit' = credit/|DvPFlow.tla|DvPFlow.cfg|Conservation|
+p-advance-not-paid|DvPFlow.tla|/^Pledge ==/,/UNCHANGED/ s/!\["FIDC"\] = @ \+ A/!["FIDC"] = @/|DvPFlow.tla|DvPFlow.cfg|AtomicPledge|
+p-redeem-pays-the-advance-only|DvPFlow.tla|/^Redeem ==/,/UNCHANGED/ s/!\["FIDC"\] = @ - R, !\["Lender"\] = @ \+ R/!["FIDC"] = @ - A, !["Lender"] = @ + A/|DvPFlow.tla|DvPFlow.cfg|LenderSecured|
+p-redeem-keeps-the-ccb-locked|DvPFlow.tla|/^Redeem ==/,/UNCHANGED/ s/ccb' = "FIDC"/ccb' = "Pledged"/|DvPFlow.tla|DvPFlow.cfg|AtomicPledge|
+p-repay-while-pledged|DvPFlow.tla|/^MakeRepayment ==/,/UNCHANGED/ s/pc = "Redeemed"/pc \\in {"Pledged", "Redeemed"}/|DvPFlow.tla|DvPFlow.cfg|AtomicPledge|
+p-claim-while-pledged|DvPFlow.tla|/^MakeRepayment ==/,/UNCHANGED/ s/pc = "Redeemed"/pc \\in {"Pledged", "Redeemed"}/;/^Mature ==/,/UNCHANGED/ s/pc .in .*/pc \\in Stages/;/^  .. ccb = "FIDC"$/d|DvPFlow.tla|DvPFlow.cfg|PledgedCannotBeClaimed|
+p-maturity-while-pledged|DvPFlow.tla|/^Mature ==/,/UNCHANGED/ s/pc .in .*/pc \\in {"Pledged", "Redeemed", "Repaid"}/|DvPFlow.tla|DvPFlow.cfg|NoEarlyClaim|
+p-debtor-learns-pledge|DvPFlow.tla|s/!\["FIDC"\]   = @ .cup ."pledge".,/!["Debtor"] = @ \\cup {"pledge"},/|DvPFlow.tla|DvPFlow.cfg|PledgeIsPrivate|
+p-pledge-ignores-commitment|DvPFlow.tla|/draw_down: enough of the Lender/d|DvPFlow.tla|DvPFlow.cfg|SURVIVES|
+p-pledge-not-fair|DvPFlow.tla|s/WF_vars\(Pledge\) .. //|DvPFlow.tla|DvPFlowFair.cfg|EventuallyClosed|
+p-redeem-not-fair|DvPFlow.tla|s/ .. WF_vars\(Redeem\)//|DvPFlow.tla|DvPFlowFair.cfg|EventuallyClosed|
+
+m-approval-not-bound-to-recipient|DvPProtocol.tla|/bind:recipient/d|MCProtocol.tla|MCAdversary.cfg|DebtorProtected|
+m-approval-not-bound-to-settlement|DvPProtocol.tla|/bind:settlement/d|MCProtocol.tla|MCAdversary.cfg|DebtorProtected|
+m-approval-not-bound-to-deal|DvPProtocol.tla|/bind:deal/d|MCProtocol.tla|MCAdversary.cfg|DebtorProtected|
+m-debtor-not-paid|DvPProtocol.tla|/pay:debtor/ s/, !\["Debtor"\] = @ \+ loanAmount//|MCProtocol.tla|MCAdversary.cfg|Conservation|
+m-debtor-payment-to-another|DvPProtocol.tla|/pay:debtor/ s/!\["Debtor"\] = @ \+ loanAmount/!["Other"] = @ + loanAmount/|MCProtocol.tla|MCAdversary.cfg|DebtorProtected|
+m-mint-twice|DvPProtocol.tla|/mint:once/d|MCProtocol.tla|MCAdversary.cfg|MintOnce|
+m-mint-twice-fidc-pays-twice|DvPProtocol.tla|/mint:once/d|MCProtocol.tla|MCAdversary.cfg|PaysOncePerCCB|
+m-ccb-without-nullifier|DvPProtocol.tla|/^SettleOrigination/,/UNCHANGED <<approvals/ s/mintedNul' = mintedNul .cup .loan./mintedNul' = mintedNul/|MCProtocol.tla|MCAdversary.cfg|MintNeedsApproval|
+
+m-lock-not-bound-to-caller|DvPProtocol.tla|/lock:releaser/d|MCProtocol.tla|MCAdversary.cfg|FidcProtected|
+m-lock-not-bound-to-loan|DvPProtocol.tla|/lock:loan/d|MCProtocol.tla|MCTwoLoans.cfg|FidcProtected|
+m-lock-not-bound-to-fidc|DvPProtocol.tla|/lock:fidc/d|MCProtocol.tla|MCAdversary.cfg|FidcProtected|
+m-lock-not-bound-to-ccb-contract|DvPProtocol.tla|/lock:ccb/d|MCProtocol.tla|MCAdversary.cfg|FidcProtected|
+m-release-of-another-amount|DvPProtocol.tla|/note:amount/d|MCProtocol.tla|MCAdversary.cfg|Conservation|
+m-ccb-kept-by-scd|DvPProtocol.tla|/ccb:to-fidc/ s/= fidc\]/= taker]/|MCProtocol.tla|MCAdversary.cfg|FidcProtected|
+
+m-price-not-recomputed|DvPProtocol.tla|/price:recomputed/d|MCProtocol.tla|MCAdversaryFwd.cfg|FidcProtected|
+m-criteria-not-bound-to-ccb-contract|DvPProtocol.tla|/criteria:ccb/d|MCProtocol.tla|MCAdversaryFwd.cfg|FidcProtected|
+m-allowance-not-checked|DvPProtocol.tla|/allowance:enough/d|MCProtocol.tla|MCAdversaryFwd.cfg|TypeOK|
+m-cancelled-allowance-not-checked|DvPProtocol.tla|/allowance:live/d|MCProtocol.tla|MCAdversaryFwd.cfg|SURVIVES|
+m-cancel-keeps-allowance|DvPProtocol.tla|/^CancelAllowance ==/,/UNCHANGED/ s/allowance' = 0/allowance' = allowance/|MCProtocol.tla|MCPage.cfg|PageRefinement|
+
+m-claim-before-maturity|DvPProtocol.tla|/maturity:check/d|MCProtocol.tla|MCAdversary.cfg|NoEarlyClaim|
+m-claim-without-the-ccb|DvPProtocol.tla|/burn:holder/ s/holder\[loan\] = claimant /TRUE /|MCProtocol.tla|MCAdversary.cfg|RepaymentToBurner|
+m-stuck-deposit-claimed|DvPProtocol.tla|/burn:holder/ s/holder\[loan\] = claimant /TRUE /|MCProtocol.tla|MCAdversary.cfg|StuckDepositStaysStuck|
+m-claim-without-a-deposit|DvPProtocol.tla|/^SettleMaturity/,/UNCHANGED <<pending/ s/E d .in deposits :/E d \\in Markers :/|MCProtocol.tla|MCAdversary.cfg|Conservation|
+m-burn-without-a-deposit|DvPProtocol.tla|/^SettleMaturity/,/UNCHANGED <<pending/ s/E d .in deposits :/E d \\in Markers :/|MCProtocol.tla|MCAdversary.cfg|TypeOK|
+m-repayment-not-bound-to-ccb-contract|DvPProtocol.tla|/lock:deposit-ccb/d|MCProtocol.tla|MCAdversary.cfg|RepaymentToBurner|
+m-settlement-claim-twice|DvPProtocol.tla|/claimed:settlement/d|MCProtocol.tla|MCAdversary.cfg|SURVIVES|
+m-direct-claim-twice|DvPProtocol.tla|/claimed:direct/d|MCProtocol.tla|MCAdversary.cfg|PayoutOnce|
+m-deposit-released-by-any-caller|DvPProtocol.tla|/lock:deposit-releaser/d|MCProtocol.tla|MCAdversary.cfg|RepaymentToBurner|
+m-deposit-twice|DvPProtocol.tla|/marker:unique/d|MCProtocol.tla|MCAdversary.cfg|Conservation|
+m-deposit-takes-from-debtor|DvPProtocol.tla|/^MakeRepayment\(x\) ==/,/UNCHANGED/ s/bal EXCEPT !\[x.by\]/bal EXCEPT !["Debtor"]/|MCProtocol.tla|MCAdversary.cfg|NoTheft|
+m-burn-leaves-no-trace|DvPProtocol.tla|s/holder' = \[holder EXCEPT !\[l\] = "Burnt"\]/holder' = [holder EXCEPT ![l] = "None"]/|MCProtocol.tla|MCAdversary.cfg|Monotone|
+m-burn-of-a-ccb-that-does-not-exist|DvPProtocol.tla|/auth:ccb-burn/d|MCProtocol.tla|MCAdversary.cfg|BurnNeedsHolder|
+m-claim-only-before-maturity|DvPProtocol.tla|/maturity:check/ s/loan .in matured/loan \\notin matured/|MCProtocol.tla|MCHappy.cfg|EventuallyAllClosed|
+
+m-ccb-transfer-without-authwit|DvPProtocol.tla|/auth:ccb-transfer/d|MCProtocol.tla|MCAdversary.cfg|NoCcbTheft|
+m-ccb-burn-without-authwit|DvPProtocol.tla|/auth:ccb-burn/ s/holder\[l\] = c/holder[l] \\in Parties/|MCProtocol.tla|MCAdversary.cfg|NoCcbTheft|
+m-money-transfer-without-authwit|DvPProtocol.tla|/auth:money-transfer/d|MCProtocol.tla|MCRegulator.cfg|NoTheft|
+
+m-frozen-debtor-approves|DvPProtocol.tla|/freeze:debtor-approve/d|MCProtocol.tla|MCRegulator.cfg|FrozenDebtorCannotApprove|
+m-frozen-debtor-withdraws|DvPProtocol.tla|/freeze:debtor-withdraw/d|MCProtocol.tla|MCRegulator.cfg|FrozenDebtorCannotApprove|
+m-frozen-depositor|DvPProtocol.tla|/freeze:depositor/d|MCProtocol.tla|MCRegulator.cfg|FrozenHoldingsDoNotDecrease|
+m-frozen-holder-claims|DvPProtocol.tla|/freeze:holder-ccb/d|MCProtocol.tla|MCRegulator.cfg|FrozenHoldingsDoNotDecrease|
+m-frozen-holder-transfers|DvPProtocol.tla|/freeze:ccb-transfer/d|MCProtocol.tla|MCRegulator.cfg|FrozenHoldingsDoNotDecrease|
+m-frozen-holder-burns|DvPProtocol.tla|/freeze:ccb-burn/d|MCProtocol.tla|MCRegulator.cfg|FrozenHoldingsDoNotDecrease|
+m-frozen-party-transfers-money|DvPProtocol.tla|/freeze:money-transfer/d|MCProtocol.tla|MCRegulator.cfg|FrozenHoldingsDoNotDecrease|
+m-frozen-maker-sets-aside|DvPProtocol.tla|/freeze:maker-set-aside/d|MCProtocol.tla|MCRegulator.cfg|FrozenHoldingsDoNotDecrease|
+m-frozen-maker-cancels|DvPProtocol.tla|/freeze:maker-cancel/d|MCProtocol.tla|MCRegulator.cfg|FrozenMakerCannotCancel|
+m-frozen-scd-settles-money|DvPProtocol.tla|/freeze:scd-money/d|MCProtocol.tla|MCRegulator.cfg|FrozenScdCannotSettle|
+m-frozen-scd-settles-ccb|DvPProtocol.tla|/freeze:scd-ccb/d|MCProtocol.tla|MCRegulator.cfg|FrozenScdCannotSettle|
+
+m-forced-release-twice|DvPProtocol.tla|/claimed:forced/d|MCProtocol.tla|MCRegulatorDeposit.cfg|PayoutOnce|
+m-forced-release-by-a-party|DvPProtocol.tla|/^ForceReleaseRepayment/,/UNCHANGED/ s/caller' = "Regulator"/caller' = "Other"/|MCProtocol.tla|MCRegulatorDeposit.cfg|StuckDepositStaysStuck|
+m-forced-release-counts-as-a-claim|DvPProtocol.tla|/^ForceReleaseRepayment/,/UNCHANGED/ s/forced' = forced .cup .d./forced' = forced/|MCProtocol.tla|MCRegulatorDeposit.cfg|RepaymentToBurner|
+
+m-pledge-without-the-ccb|DvPProtocol.tla|/pledge:holder/ s/holder\[l\] = c /TRUE /|MCProtocol.tla|MCLending.cfg|NoCcbTheft|
+m-pledge-leaves-the-ccb-with-the-fidc|DvPProtocol.tla|/pledge:locks/ s/= "Pledged"\]/= c]/|MCProtocol.tla|MCLending.cfg|PledgeConsistent|
+m-pledge-names-another-lender|DvPProtocol.tla|/pledge:lender/ s/PledgeOf\(c, "Lender"/PledgeOf(c, "Other"/|MCProtocol.tla|MCLending.cfg|AdvanceNeedsPledge|
+m-pledge-after-maturity|DvPProtocol.tla|/pledge:before-maturity/d|MCProtocol.tla|MCLending.cfg|AdvanceNeedsPledge|
+m-advance-to-another-taker|DvPProtocol.tla|/credit:taker/d|MCProtocol.tla|MCLending.cfg|AdvanceNeedsPledge|
+m-credit-not-bound-to-ccb-contract|DvPProtocol.tla|/credit:ccb/d|MCProtocol.tla|MCLending.cfg|AdvanceNeedsPledge|
+m-credit-not-checked|DvPProtocol.tla|/credit:enough/d|MCProtocol.tla|MCLending.cfg|TypeOK|
+m-cancel-keeps-credit|DvPProtocol.tla|/^CancelCredit ==/,/UNCHANGED/ s/credit' = 0/credit' = credit/|MCProtocol.tla|MCLending.cfg|Conservation|
+m-redeem-by-another-party|DvPProtocol.tla|/redeem:pledger/d;/redeem:record/d|MCProtocol.tla|MCLending.cfg|PledgerProtected|
+m-redeem-pays-nobody|DvPProtocol.tla|/redeem:pays-lender/ s/, !\[pledge\[l\].lender\] = @ \+ \(A \+ loanRec\[l\].fee\)//|MCProtocol.tla|MCLending.cfg|Conservation|
+m-redeem-pays-another-party|DvPProtocol.tla|/redeem:pays-lender/ s/!\[pledge\[l\].lender\]/!["Other"]/|MCProtocol.tla|MCLending.cfg|LenderProtected|
+m-redeem-of-a-direct-pledge|DvPProtocol.tla|/pledge-lock:redeem/d|MCProtocol.tla|MCLending.cfg|SURVIVES|
+m-lender-takes-ccb-before-maturity|DvPProtocol.tla|/claim:after-maturity/d|MCProtocol.tla|MCLending.cfg|PledgerProtected|
+m-ccb-taken-by-another-party|DvPProtocol.tla|/claim:lender/d;/claim:record/d|MCProtocol.tla|MCLending.cfg|PledgerProtected|
+m-claim-of-a-direct-pledge|DvPProtocol.tla|/pledge-lock:claim/d;/claim:record/d|MCProtocol.tla|MCLending.cfg|ReleaseByReleaser|
+m-release-by-any-caller|DvPProtocol.tla|/pledge-lock:caller/d|MCProtocol.tla|MCLending.cfg|PledgerProtected|
+m-release-to-any-address|DvPProtocol.tla|/release:to/d|MCProtocol.tla|MCLending.cfg|ReleaseToPledgerOrLender|
+
+m-frozen-pledger-pledges|DvPProtocol.tla|/freeze:pledger/d|MCProtocol.tla|MCLendingRegulator.cfg|FrozenHoldingsDoNotDecrease|
+m-frozen-pledger-pledges-directly|DvPProtocol.tla|/freeze:direct-pledger/d|MCProtocol.tla|MCLendingRegulator.cfg|FrozenHoldingsDoNotDecrease|
+m-frozen-fidc-redeems|DvPProtocol.tla|/freeze:redeemer/d|MCProtocol.tla|MCLendingRegulator.cfg|FrozenHoldingsDoNotDecrease|
+m-forced-pledge-release-by-a-party|DvPProtocol.tla|/forced:regulator/ s/"Regulator"/"Other"/|MCProtocol.tla|MCLendingRegulator.cfg|ReleaseToPledgerOrLender|
+m-pledge-makes-no-loan-note|DvPProtocol.tla|/loan:records/ s/LoanOf\(c, "Lender", f\)/NoLoan/|MCProtocol.tla|MCLending.cfg|LoanMatchesPledge|
+m-redeem-keeps-the-loan-note|DvPProtocol.tla|/redeem:closes-record/ s/= \[loanRec EXCEPT !\[l\] = NoLoan\]/= loanRec/|MCProtocol.tla|MCLending.cfg|LoanMatchesPledge|
+m-claim-keeps-the-loan-note|DvPProtocol.tla|/claim:closes-record/ s/= \[loanRec EXCEPT !\[l\] = NoLoan\]/= loanRec/|MCProtocol.tla|MCLending.cfg|LoanMatchesPledge|
+m-redeem-without-a-loan-note|DvPProtocol.tla|/redeem:record/d|MCProtocol.tla|MCLending.cfg|SURVIVES|
+m-claim-without-a-loan-note|DvPProtocol.tla|/claim:record/d|MCProtocol.tla|MCLending.cfg|SURVIVES|
+m-loan-closed-by-a-party|DvPProtocol.tla|/forced:close-by-authority/ s/LendingAuthority/"Other"/|MCProtocol.tla|MCLendingRegulator.cfg|PartiesKeepTheRecord|
+m-pledge-with-a-lower-fee|DvPProtocol.tla|/credit:fee/d|MCProtocol.tla|MCLending.cfg|LoanMatchesPledge|
+m-fee-is-not-paid|DvPProtocol.tla|/^LendRedeem/,/UNCHANGED/ s/\(A \+ loanRec\[l\].fee\)/A/g|MCProtocol.tla|MCLending.cfg|LenderProtected|
+m-loan-closed-by-the-regulator-of-the-ccb|DvPProtocol.tla|/forced:close-by-authority/ s/LendingAuthority/"Regulator"/|MCProtocol.tla|MCLendingRegulator.cfg|OnlyTheLendingAuthorityClosesALoanAlone|

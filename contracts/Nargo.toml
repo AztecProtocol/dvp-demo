@@ -1,0 +1,10 @@
+[workspace]
+members = [
+    "compliance",
+    "stablecoin",
+    "ccb",
+    "settlement",
+    "lending",
+    "demo_product",
+    "tests",
+]

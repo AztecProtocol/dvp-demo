@@ -1,0 +1,11 @@
+{
+  "principal": "1000000",
+  "face": "1100000",
+  "debtor_funding": "400000",
+  "scd_funding": "1500000",
+  "commitment": "10000000",
+  "fidc_funding": "100000",
+  "lender_commitment": "4000000",
+  "loan_fee": "8800",
+  "runs": 4
+}
