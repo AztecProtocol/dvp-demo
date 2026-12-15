@@ -564,7 +564,7 @@ put into the model on purpose break it: a redeem with no time limit, a redeem th
 days, and an opening date at the last time of the pledge. A witness shows the cost that stays with the
 FIDC: it can pay for more days than passed.
 
-**On the page.** The On-chain lane has a third state panel, "Lending contract state". It shows the loan
+**On the page.** The On-chain lane has a third state panel, "Lender Loan Terms" (first named "Lending contract state"). It shows the loan
 record in four rows: the loan ("Lender to FIDC"), the principal, the days that the loan is open, and the
 amount owed now. The FIDC, the Lender and the CCB Authority see it, and the Debtor and the SCD read
 "encrypted". The panel is in the top right corner, above the Stablecoin panel, because the Lending
@@ -647,7 +647,8 @@ constant of the contract. That the Lending Authority sees the loan record only, 
 Lending Authority is registered on the CCB contract and on the money contract in the live demo, as the
 other six actors are, although it holds neither asset.
 
-**Open: the pledge in the CCB contract.** The product owner does not want the CCB contract to know about
+**Decided in decision 27: the pledge in the CCB contract.** The text below is the record of the question
+as it was open. The product owner does not want the CCB contract to know about
 the pledge. This is not built. It is possible, and it is a new design of Phase 2, about as large as
 the work of decisions 22 and 23.
 
@@ -664,3 +665,87 @@ the work of decisions 22 and 23.
   not tested on Aztec v6 with the notes of this CCB contract, so a trial comes first.
 - A smaller change keeps the lock in the CCB contract and makes it general: a "hold" with no Lender, no
   terms and no pledge events. The CCB contract then knows that a CCB is held, and not why.
+
+### 27. The CCB contract has a hold, and it does not know about the pledge
+
+**Decision (2026-12-14).** The product owner chose the smaller change of decision 26, and chose the names
+`redeem` and `force_redeem`. The CCB contract no longer has a pledge. It has a hold, which says "these
+units are held for contract X, and only X can end the hold". This replaces the parts of decision 23
+about the Pledge Note.
+
+**What the CCB contract has now.**
+
+| Before | Now |
+|---|---|
+| `pledge(from, lender, loan, terms_hash, nonce)` | `hold(from, id, amount, terms_hash, counterparty, nonce)` |
+| `release_pledge(pledger, lender, to, id, amount, terms_hash)` | `redeem(holder, to, id, amount, terms_hash)` |
+| `force_release_pledge(pledger, lender, to, id, amount, lock)` | `force_redeem(holder, to, id, amount, lock)` |
+| A Pledge Note with the lender, the token id, the amount, a secret and the lock | A Hold Note with the token id, the amount, a secret and the lock |
+| `Pledged` (the lender and the five loan values), to the lender and to the Regulator | `Held` (the holder, the custodian, the token id, the amount and the lock), to the Regulator |
+| `PledgeReleased`, to the Regulator | `HoldRedeemed`, to the Regulator |
+| Any address can call `pledge`, and is then its own releaser | Only an approved custodian can call `hold` |
+| The CCB contract checks that a release goes to the pledger or to the lender | The custodian names the address, and the CCB contract checks only that it is a Registrant |
+
+The lock is as it was: the hash of the caller and of a terms hash that the CCB contract cannot interpret.
+
+**Custodians.** The first idea was to register the Lending contract as a holder, so that it takes custody
+in a balance. That does not work. A registration id comes from the nullifier key of the account, and a
+balance note is spent with that key. A contract has no wallet that keeps a key, so the key of the Lending
+contract would be shared by each FIDC and each Lender. Each of them could then read the collateral of
+each loan, each redeem would spend the one freeze note of the Lending contract, and a freeze would stop
+all the loans at once.
+
+So the Regulator of the CCB contract approves a custodian by its address (`approve_custodian`). A
+custodian needs no key and never has a balance. The approval is a chain of nullifiers, as the freeze of a
+contract or of a CCB is: each odd marker approves and each even marker revokes. `hold` proves the last
+marker at its anchor block and expires 600 seconds after it, so a revocation is certain to bind every
+hold 600 seconds after it is included. A revoked custodian can still redeem the holds that it made. The
+code that the freeze markers and the custodian markers share is in `compliance::switch`.
+
+**What moved to the Lending contract.**
+
+- The Lender. The Hold Note does not name it. The Loan Note does, as before.
+- The rule "the CCB goes to the pledger or to the Lender". `Lending.redeem` gives the CCB to its caller,
+  which must have the open Loan Note. `Lending.claim_collateral` gives it to its caller, which must be
+  the Lender that the Loan Note names.
+- The `Pledged` event. The Lending contract sends it to the Lender only, so no Authority learns more
+  than before.
+
+**What the CCB Authority sees.** Before: the pledge, the Lender and the five loan values. Now: that the
+CCB of the FIDC is on hold for the Lending contract, with the token id and the amount. It learns the
+Lender only when the Lender takes the CCB. It still knows the five loan values from `MintApproved`.
+
+**The lock names the Lender.** The Pledge Note named the lender, and a release selected the note by it.
+The Hold Note does not. A check of the TLA model's author against the Noir code found the gap this left: a
+Loan Note that stays after `force_redeem` (risk 22) could end a later hold of the same pledger on the
+same CCB, also when that hold secured the advance of a second Lender. The pledger could then redeem with
+a payment to the first Lender, and the second Lender kept a Loan Note with no collateral. So the pledge
+hash, which the Lending contract gives to `hold` as the terms hash, now includes the Lender. The CCB
+contract still cannot interpret it. Two contract tests cover the case.
+
+The cost: The CCB Authority knows each Registrant, and it knows or can guess the other values of the hash. So it can test each Registrant against the lock and find the Lender. The contracts do not tell it the Lender.
+Before this decision the CCB contract told it the Lender in an event. A random value in the hash would
+prevent the test. The pledger signs the hash before the transaction, so the pledger must choose the
+value, and the Loan Note needs a field for it. This is not done.
+
+**The counterparty of a hold.** The wallet of the Lender needs the Hold Note to end the hold, and only
+the CCB contract can deliver its own notes. So `hold` takes a `counterparty`, which is sent the note.
+`hold` checks that the counterparty is registered, so a pledge to a Lender that cannot receive the CCB
+fails at the pledge, as before. The check is inside the proof. The note and the event do not name the
+counterparty, so the CCB Authority does not learn it.
+
+| Rejected | Why |
+|---|---|
+| An escrow account for each loan, with keys that the FIDC and the Lender share. | It takes all the custody code out of the CCB contract. But the CCB Authority must register an escrow for each loan, the two parties must keep one more secret for each loan, and it is not tested on Aztec v6 with the notes of this CCB contract. |
+| One Lending contract with keys, registered as a holder. | See Custodians above. |
+| A hold that any address can make. | A contract that is not reviewed could then take custody of CCBs and let parties that are not registered trade claims on them. |
+| An approval that cannot be revoked. | It is one nullifier and less code. But the Regulator could then stop a custodian only by a freeze of the whole contract. |
+| A check in `redeem` that the custodian is still approved. | A revocation would lock the collateral of each open loan until the Regulator ends each hold. |
+
+**Two names to read with care.** `redeem` of the CCB contract ends a hold. It is not the repayment of
+the CCB by the Debtor, and on a default the Lender's claim also goes through it. `force_redeem` of the
+CCB contract ends a hold by force. `REGULATOR.md` uses "force redeem" for a different thing: the sequence
+with which the Regulator claims the repayment for a Frozen holder.
+
+**New risks.** Risks 23 and 24 of `docs/RISKS.md`: an approved custodian decides who receives a CCB that
+it holds, and a holder cannot end a hold without the custodian.

@@ -51,9 +51,9 @@ function evidenceOf(who) {
       (n) => n.asset === asset && n.kind === kind && n.txHash === tx[stage] && !n.active,
     );
   const receivesEveryCcbTransfer = event('ccb', 'TransferSingle');
-  const holdsThePledge = note('ccb', 'pledge', 4) || event('ccb', 'Pledged', 4);
+  const holdsTheHold = note('ccb', 'hold', 4) || event('ccb', 'Held', 4);
   const knowsTheLoan =
-    mine.holdsLoanTerms || event('ccb', 'MintApproved', 1) || event('ccb', 'Pledged', 4);
+    mine.holdsLoanTerms || event('ccb', 'MintApproved', 1) || event('lending', 'Pledged', 4);
   const evidence = {
     f1: signed(1) || event('ccb', 'MintApproved', 1),
     f2: signed(2),
@@ -71,7 +71,7 @@ function evidenceOf(who) {
       note('ccb', 'balance', 2, 'fidc') ||
       event('ccb', 'TransferSingle', 2, (v) => v.to === account('fidc')),
     h1: signed(4),
-    h2: signed(4) || holdsThePledge,
+    h2: signed(4) || holdsTheHold,
     h3:
       signed(4) ||
       note('money', 'allowance', 4) ||
@@ -81,7 +81,7 @@ function evidenceOf(who) {
       signed(6) ||
       note('money', 'balance', 6, 'lender') ||
       event('money', 'Transfer', 6, (v) => v.to === account('lender')),
-    h6: signed(6) || spentNote('ccb', 'pledge', 4) || event('ccb', 'PledgeReleased', 6),
+    h6: signed(6) || spentNote('ccb', 'hold', 4) || event('ccb', 'HoldRedeemed', 6),
     g7: signed(8) || event('money', 'Deposit', 8),
     g8: signed(9),
     g9: signed(9) || event('ccb', 'TransferSingle', 9, (v) => v.to === NOBODY),
@@ -91,7 +91,7 @@ function evidenceOf(who) {
       note('money', 'balance', 9, 'fidc'),
     'ccbState:tokenId': knowsTheLoan,
     'ccbState:nullifiers': knowsTheLoan,
-    'ccbState:pledged': signed(4) || holdsThePledge,
+    'ccbState:onHold': signed(4) || holdsTheHold,
     'lendingState:loan': signed(4) || note('lending', 'loan', 4),
     'stablecoinState:heldForBearer':
       signed(8) || signed(9) || event('money', 'Deposit', 8) || event('money', 'DepositReleased', 9),

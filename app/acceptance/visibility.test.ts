@@ -27,7 +27,7 @@ const VISIBLE_TO: Record<VisibilityItem, Insider[]> = {
   'ccbState:holder:SCD': ['SCD', 'CCB Authority'],
   'ccbState:holder:FIDC': ['FIDC', 'CCB Authority'],
   'ccbState:holder:Lender': ['Lender', 'CCB Authority'],
-  'ccbState:pledged': ['FIDC', 'Lender', 'CCB Authority'],
+  'ccbState:onHold': ['FIDC', 'Lender', 'CCB Authority'],
   'lendingState:loan': ['FIDC', 'Lender', 'Lending Authority'],
   'stablecoinState:row:Debtor': ['Debtor', 'Stablecoin Authority'],
   'stablecoinState:row:SCD': ['SCD', 'Stablecoin Authority'],
@@ -67,7 +67,7 @@ const SETTLEMENT_ITEMS: VisibilityItem[] = ['f2', 'g8']
 const LENDING_CALLS: VisibilityItem[] = ['h1', 'h4']
 const LOAN_RECORD: VisibilityItem = 'lendingState:loan'
 const LENDING_ITEMS: VisibilityItem[] = [...LENDING_CALLS, LOAN_RECORD]
-const PLEDGE_ITEMS: VisibilityItem[] = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ccbState:pledged', 'lendingState:loan', 'ccbState:holder:Lender', 'stablecoinState:row:Lender']
+const PLEDGE_ITEMS: VisibilityItem[] = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ccbState:onHold', 'lendingState:loan', 'ccbState:holder:Lender', 'stablecoinState:row:Lender']
 
 const asSet = (viewers: readonly Viewer[]) => [...viewers].sort()
 
@@ -101,10 +101,10 @@ describe('the visibility table of HANDOFF.md section 8', () => {
     }
   })
 
-  it('shows the Lender the pledge, its release, the loan record and its own money, and no call of another phase', () => {
+  it('shows the Lender the CCB hold, the CCB redeem, the loan record and its own money, and no call of another phase', () => {
     const shown = ITEMS.filter((item) => canSee(['Lender'], item))
     expect(shown.sort()).toEqual(
-      ['h2', 'h3', 'h5', 'h6', 'ccbState:tokenId', 'ccbState:nullifiers', 'ccbState:holder:Lender', 'ccbState:pledged', 'lendingState:loan', 'stablecoinState:row:Lender'].sort(),
+      ['h2', 'h3', 'h5', 'h6', 'ccbState:tokenId', 'ccbState:nullifiers', 'ccbState:holder:Lender', 'ccbState:onHold', 'lendingState:loan', 'stablecoinState:row:Lender'].sort(),
     )
   })
 

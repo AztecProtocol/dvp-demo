@@ -28,10 +28,10 @@ only steps that the page model permits (`PageRefinement`).
 `check.sh` needs Java and `tools/tla2tools.jar`. Git ignores the jar. Download it from
 <https://github.com/tlaplus/tlaplus/releases>, or set `TLA_JAR` to a copy that you have. The checks were
 run with TLC 2026.11.19 (tag v1.8.0) and OpenJDK 21. Set `TLC_WORKERS` to use fewer processor cores.
-`./check.sh all` has 169 checks: 5 of the page model, 14 scenarios, 34 witnesses and 116 mutants. On a
-machine with 188 cores the parts took approximately 10, 420, 200 and 900 seconds. They take longer with
-fewer cores. `MCRegulator.cfg` is the largest scenario (7,681,890 states). `MCLendingRegulator.cfg` has
-94,806 states. The model has no clock.
+`./check.sh all` has 186 checks: 5 of the page model, 14 scenarios, 41 witnesses and 126 mutants. With
+`TLC_WORKERS=8`, on a machine that did other work at the same time, the parts took approximately 20,
+2,100, 260 and 440 seconds. `MCRegulator.cfg` is the largest scenario (7,681,890 states), and it took 29
+of the 47 minutes. `MCLendingRegulator.cfg` has 329,066 states. The model has no clock.
 
 The page model uses the amounts of `../HANDOFF.md` section 2 in centavos (`DvPFlow.cfg`), and a second
 set of constants in whole reais (`DvPFlowReais.cfg`). The protocol scenarios use small whole numbers
@@ -109,21 +109,26 @@ tag, so do not remove or change a tag without a change to `mutants.txt`.
 | `TransferMoney` | `Stablecoin.transfer_private_to_private` | The call needs an authwit of the sender of the money. |
 | `SettleOrigination` | `Settlement.settle_origination` | Its parameters are the caller (`taker`) and the fields of the Terms. Its four nested calls happen, or none: `mint_approved`, `release` or `draw_down`, the money transfer to the Debtor, and the CCB transfer to the FIDC. |
 | `SettleMaturity` | `Settlement.settle_maturity` | Its two nested calls happen, or none: `burn_private` and `release_repayment`. |
-| `LendPledge` | `Lending.pledge` | Its two nested calls happen, or none: `CCB.pledge` and `draw_down` of the advance from the Lender's commitment. The caller passes the address of the CCB contract. The taker of the commitment is the FIDC. It also makes the Loan Note, with the fee that the caller names. The Lender's commitment is for one fee, so a pledge with a different fee draws no advance. |
-| `DirectPledge` | `CCB.pledge`, not through the Lending contract | The holder is then the releaser of its Pledge Note. No advance is paid. |
-| `LendRedeem` | `Lending.redeem` | Its two nested calls happen, or none: the money transfer of the advance and the fee of the Loan Note to the Lender, and `release_pledge` to the pledger. It spends the Loan Note. It has no last date, and the amount does not change with time. |
-| `LendClaim` | `Lending.claim_collateral` | The Lender takes the CCB of a Pledge Note that names it, after the maturity date. It spends the Loan Note. |
-| `DirectReleasePledge` | `CCB.release_pledge`, not through the Lending contract | The lock is H(caller, terms hash), so the caller must be the releaser. The CCB goes to the pledger or to the lender of the note. There is no account freeze check. |
+| `LendPledge` | `Lending.pledge` | Its two nested calls happen, or none: `CCB.hold` and `draw_down` of the advance from the Lender's commitment. The Lending contract is the custodian of the hold, so the call fails unless the Regulator approved the Lending contract as a custodian. The caller passes the address of the CCB contract. The taker of the commitment is the FIDC. It also makes the Loan Note, with the Lender and the fee that the caller names. The Lender's commitment is for one fee, so a pledge with a different fee draws no advance. |
+| `DirectHold` | `CCB.hold`, not through the Lending contract | The holder sends the transaction, and names a custodian that the Regulator approved. The custodian is a party: the holder's own account, or a custodian contract that this party controls. No advance is paid, and there is no Loan Note. |
+| `LendRedeem` | `Lending.redeem` | Its two nested calls happen, or none: the money transfer of the advance and the fee of the Loan Note to the Lender that the Loan Note names, and `CCB.redeem` to the caller. The caller must be the holder of the Hold Note and the pledger of the Loan Note. It spends the Loan Note. It has no last date, and the amount does not change with time. It does not need the approval of the custodian. |
+| `LendClaim` | `Lending.claim_collateral` | The Lender that the Loan Note names takes the CCB with `CCB.redeem`, after the maturity date. It spends the Loan Note. The CCB contract does not know the Lender, so the Loan Note is the only check of the caller. It does not need the approval of the custodian. |
+| `DirectRedeem` | `CCB.redeem`, not through the Lending contract | The lock is H(caller, terms hash), so the caller must be the custodian of the hold. The custodian selects the recipient. The CCB contract checks only that the recipient is registered. There is no account freeze check, and no check that the custodian is still approved. |
 | `CancelCredit` | `Stablecoin.cancel_allowance` by the Lender | The model has no second commitment of the Lender. |
 | `FreezeMoney`, `UnfreezeMoney`, `FreezeCCB`, `UnfreezeCCB` | `freeze` and `unfreeze` of each contract | Regulator only. |
 | `ForceCancel` | `Stablecoin.force_cancel` | The Regulator returns a Pending Note to its Maker. |
 | `ForceReleaseRepayment` | `Stablecoin.force_release_repayment` | The Regulator releases a deposit under any lock to any Registrant. It emits the same "claimed" nullifier as `release_repayment`. |
-| `ForceTransferMoney`, `ForceTransferCCB` | `force_transfer` of each contract | Regulator only. The CCB moves whole. A pledged CCB is not in a balance, so `ForceTransferCCB` does not reach it. |
-| `ForceReleasePledge` | `CCB.force_release_pledge` | The Regulator releases a Pledge Note under any lock to any Registrant. |
+| `ForceTransferMoney`, `ForceTransferCCB` | `force_transfer` of each contract | Regulator only. The CCB moves whole. A CCB on hold is not in a balance, so `ForceTransferCCB` does not reach it. |
+| `ApproveCustodian`, `RevokeCustodian` | `CCB.approve_custodian`, `CCB.revoke_custodian` | Regulator only. A revocation stops new holds of the custodian. It does not end the holds that the custodian made, and it can be followed by a new approval. |
+| `ForceEndHold` | `CCB.force_redeem` | The Regulator ends a hold under any lock, and gives the CCB to any Registrant. This is not the "Force redeem" of `REGULATOR.md`, which is a sequence of powers for the CCB of a Frozen holder (the witness `W_NoForceRedeem`). |
 | `ForceClose` | `Lending.force_close` | The Lending Authority removes a Loan Note. The CCB does not move. The Lending Authority is the Regulator of the Lending contract. It is a caller of its own, and not the Regulator of the two other contracts. |
 | `Mature` | none | The maturity date of a loan passes. |
 
 `HappyNext` is the happy path: each party does what was agreed, once, and nothing else.
+
+The business action is still a pledge: the function is `Lending.pledge`, and the page has a Pledge step.
+Only the CCB contract's side is a hold. So the names `LendPledge`, `PledgerProtected` and `redeemed` stay,
+and the record of the CCB contract is `hold`.
 
 ## Constants and variables of the protocol model
 
@@ -150,16 +155,18 @@ tag, so do not remove or change a tag without a change to `mutants.txt`.
 | `Fee` | The fixed fee of a loan, which the Lender's commitment is for. A redeem pays `R`, which is `A + Fee`. |
 | `FeeChoices` | The fees that a pledger can name at a pledge. The scenarios of the page and of the live demo have one choice, `Fee`. |
 | `LenderCommitment` | The commitment of the Lender at the start. |
-| `PledgeTo` | The parties that a direct pledge can name as the lender. |
+| `Custodians` | The custodians of the CCB contract that the Regulator approved before the start. |
+| `Approvable` | The addresses whose approval as a custodian the Regulator can give and revoke. |
+| `RedeemTo` | The parties that a custodian that is not the Lending contract can give a CCB to. |
 
 | Variable | Meaning |
 |---|---|
 | `bal`, `pending`, `allowance`, `allowanceLive`, `deposits`, `claimed`, `frozenInMoney` | The Stablecoin contract: the balances, the live Pending Notes of each type, what is left of the commitment, if the commitment note exists, the deposit markers, the "claimed" nullifiers (as the markers that they come from), and the parties that are Frozen. |
-| `approvals`, `mintedNul`, `holder`, `frozenInCcb` | The CCB contract: the approval markers, the "minted" nullifiers (as loans), the holder of each whole CCB, and the parties that are Frozen. The holder is `"Pledged"` while the CCB is in a Pledge Note. |
-| `pledge`, `credit` | The Pledge Note of each loan (the pledger, the lender, the releaser, and if it drew an advance), and what is left of the Lender's commitment. |
-| `redeemed`, `seized` | History of each pledge: the loans whose CCB a pledger redeemed, and the loans whose CCB the Lender took. `PageRefinement` and the scenario of the live demo read `redeemed`. |
+| `approvals`, `mintedNul`, `holder`, `frozenInCcb`, `custodians` | The CCB contract: the approval markers, the "minted" nullifiers (as loans), the holder of each whole CCB, the parties that are Frozen, and the approved custodians. The holder is `"OnHold"` while the CCB is in a Hold Note. |
+| `hold`, `credit` | The Hold Note of each loan (the holder and the custodian), and what is left of the Lender's commitment. The Hold Note does not name a lender. |
+| `redeemed`, `seized` | History of each pledge through the Lending contract: the loans whose CCB a pledger redeemed, and the loans whose CCB the Lender took. `PageRefinement` and the scenario of the live demo read `redeemed`. |
 | `matured` | The loans whose maturity date has passed. |
-| `loanRec` | The Loan Note of each loan in the Lending contract: if it is open, the pledger, the lender and the fee. |
+| `loanRec` | The Loan Note of each loan in the Lending contract: if it is open, the pledger, the lender and the fee. It is the only record of the lender. A redeem and a claim read the lender from it. |
 | `mints`, `mintedTo`, `ccbTo`, `viaSettlement` | History of each mint: how many times, to which party, which party had the CCB when the transaction ended, and how many mints the real Settlement contract made. |
 | `released`, `drawn` | History of the price: how many times each Pending Note was released (not cancelled), and how much was drawn from the allowance for each loan. |
 | `payouts`, `paidTo`, `forced`, `lastHolder`, `leak` | History of each repayment: how many times a deposit was released, to which party, which deposits the Regulator released, the holder whose CCB was burnt, and the claimants whose address the Debtor has seen. |
@@ -176,16 +183,16 @@ Notes and deposits, and each `.cfg` file selects them.
 |---|---|---|---|
 | `MCHappy.cfg` | 2 | Pending Note | Each party does what was agreed, once. Also checks that all the loans close (`EventuallyAllClosed`). |
 | `MCHappyFwd.cfg` | 2 | Allowance | The same in the forward flow. |
-| `MCFourRuns.cfg` | 4 | Allowance | The live demo: four loans, one after the other, with the funding of `runner/product.json`. Each loan is pledged, redeemed and repaid. Checks the balances after each step (`DemoBalances`) and that all the loans close. |
-| `MCPage.cfg` | 1 | Allowance | The order of the page, with Cancel, SetAllowance, the pledge, the redeem and the maturity date. Checks `PageRefinement`. |
+| `MCFourRuns.cfg` | 4 | Allowance | The live demo: four loans, one after the other, with the funding of `runner/product.json`. Each loan is pledged, redeemed and repaid. The Lending contract is an approved custodian from the start. Checks the balances after each step (`DemoBalances`) and that all the loans close. |
+| `MCPage.cfg` | 1 | Allowance | The order of the page, with Cancel, SetAllowance, the pledge, the redeem and the maturity date. The Lending contract is an approved custodian from the start. Checks `PageRefinement`. |
 | `MCAdversary.cfg` | 1 | Pending Note | The Debtor and the FIDC are honest. Each party can call the Settlement contract and each contract with any Terms, and with a CCB contract of its own (`"Fake"`). A fourth Registrant, `Other`, can set money aside for itself, make the repayment, buy a CCB, and make and release a note and a deposit under its own lock. A lock can name a recipient of the CCB that is not its Maker. The Debtor can withdraw an approval. A holder can transfer or burn its CCB. |
 | `MCLoanAbovePrice.cfg` | 1 | Pending Note | `MCAdversary` with a loan amount above the price. The SCD pays the difference (test `the_scd_can_pay_a_loan_above_the_price_from_its_own_balance`). |
 | `MCTwoLoans.cfg` | 2 | Pending Note | `MCAdversary` with two loans and a smaller set of moves. `Other` has no lock of its own, and no lock names a different recipient. With the full set, TLC did not complete in 7 minutes. |
 | `MCAdversaryFwd.cfg` | 2 | Allowance | The forward flow, with a commitment that covers one loan only. |
 | `MCMistakesDebtor.cfg` | 1 | Pending Note | The Debtor also makes mistakes. It names a different settlement, approves one loan two times, or deposits wrongly. All the rules hold except `DebtorProtected`, which is not in this configuration. |
 | `MCMistakesFidc.cfg` | 1 | Pending Note | The FIDC also makes mistakes. It leaves a second note under one lock, names the SCD in a lock, or names a different CCB contract in a lock. All the rules hold, also `DebtorProtected`. |
-| `MCLending.cfg` | 1 | Allowance | The collateral phase. The forward flow of `MCAdversaryFwd` with one loan, a Lender whose commitment covers one advance, and each call of the collateral phase by each party at any time. A holder can pledge directly and name `Other` or the Lender. The Lender can cancel its commitment and take a CCB after the maturity date. The pledger names a fee of 0 or of 88 at a pledge, and the Lender's commitment is for 88. |
-| `MCLendingRegulator.cfg` | 1 | Allowance | `MCLending` without the withdrawal of an approval, and the Regulator can freeze and unfreeze the FIDC and the Lender in each contract, and use `force_release_pledge` and its other powers. The Lending Authority can use `force_close`. |
+| `MCLending.cfg` | 1 | Allowance | The collateral phase. The forward flow of `MCAdversaryFwd` with one loan, a Lender whose commitment covers one advance, and each call of the collateral phase by each party at any time. The approved custodians are the Lending contract and `Other`, and they do not change. A holder can put its CCB on hold with `Other`, and `Other` can then give the CCB to the FIDC, to itself or to the Lender. The Lender can cancel its commitment and take a CCB after the maturity date. The pledger names a fee of 0 or of 88 at a pledge, and the Lender's commitment is for 88. |
+| `MCLendingRegulator.cfg` | 1 | Allowance | `MCLending` without the withdrawal of an approval. At the start the Lending contract is the only approved custodian. The Regulator can revoke and approve the Lending contract and `Other` as custodians at any time, freeze and unfreeze the FIDC and the Lender in each contract, and use `force_redeem` of the CCB contract and its other powers. `Other` can give a CCB that it holds to the FIDC or to the Lender. The Lending Authority can use `force_close`. |
 | `MCRegulator.cfg` | 1 | Pending Note | Honest notes and deposits, each party can call with any Terms, and the Regulator can freeze and unfreeze the Debtor, the SCD and the FIDC in each contract, `force_cancel`, `force_release_repayment`, and `force_transfer` money and the CCB. |
 | `MCRegulatorDeposit.cfg` | 1 | Pending Note | The FIDC also makes a deposit and a Pending Note under its own lock, the Debtor can deposit a wrong amount, and the Regulator can freeze the FIDC and use the same powers. |
 
@@ -209,7 +216,8 @@ State rules (`INVARIANT`):
 | `PayoutOnce` | A deposit pays out once, by a release or by a forced release. | `PHASE_2.md`, step 4 |
 | `NoEarlyClaim` | A claim through the Settlement contract waits for the maturity date. A forced release by the Regulator does not. | `PHASE_2.md`, Maturity check |
 | `BurnNeedsHolder` | A burnt CCB was minted, and its holder burnt it. | |
-| `PledgeConsistent` | A CCB is locked exactly while it has a Pledge Note. | `../DECISIONS.md`, decision 23 |
+| `HoldConsistent` | A CCB is on hold exactly while it has a Hold Note. | `../DECISIONS.md`, decisions 23 and 27 |
+| `RevocationDoesNotStopARedeem` | A custodian whose approval is revoked can still end each hold that it made. For the Lending contract: the pledger can redeem when it can pay, and the Lender can take the CCB after the maturity date. Checked where the Regulator acts. | `../DECISIONS.md`, decision 27 |
 | `DebtorNeverLearnsHolder` | The Debtor never sees the address of a claimant. It is true by construction when `PublicFeePayer = FALSE`, because the model has no other leak. It records the condition. It is not a proof of privacy, and it has no mutant. | `PHASE_2.md`, Notes |
 
 Step rules (`PROPERTY`):
@@ -225,14 +233,16 @@ Step rules (`PROPERTY`):
 | `FrozenMakerCannotCancel` | A Frozen Maker cannot take a Pending Note back. | `PHASE_1.md`, Cancelling before Settle |
 | `FrozenScdCannotSettle` | A Frozen SCD cannot Settle an origination. | test `a_frozen_scd_cannot_settle` |
 | `FrozenDebtorCannotApprove` | A Frozen Debtor can neither approve a mint nor withdraw an approval. | `PHASE_1.md`, Cancelling before Settle |
-| `ReleaseToPledgerOrLender` | A released CCB goes to the pledger or to the lender of its Pledge Note, unless the Regulator released it. | `../DECISIONS.md`, decision 23 |
-| `ReleaseByReleaser` | Only the releaser of a Pledge Note unlocks it, or the Regulator. | |
-| `PledgerProtected` | A CCB that was pledged through the Lending contract comes back only to the pledger, in a transaction of the pledger. The Lender takes it only in its own transaction and only after the maturity date. | `../DECISIONS.md`, decision 23 |
-| `LenderProtected` | A pledger gets its CCB back from a pledge that drew an advance only in a transaction that pays the Lender the advance and the fee that the Lender committed its money for. | `../DECISIONS.md`, decisions 22 and 26 |
-| `LoanMatchesPledge` | A pledge through the Lending contract has a Loan Note, and a Loan Note has such a pledge. The note names the same pledger and lender, and the fee of the Lender's commitment. Checked where no authority acts. | `../DECISIONS.md`, decisions 25 and 26 |
-| `PartiesKeepTheRecord` | Where the authorities act: no step of a party that is not the Regulator or the Lending Authority makes the Loan Note differ from the pledge. | `../DECISIONS.md`, decision 25 |
+| `HoldNeedsApprovedCustodian` | A CCB goes on hold only for a custodian that the Regulator approved and has not revoked. So a revocation stops new holds, and a holder that is not an approved custodian cannot put its own CCB on hold. | `../DECISIONS.md`, decision 27 |
+| `OnlyTheRegulatorChangesCustodians` | Only the Regulator approves a custodian or revokes an approval. Checked where the Regulator acts. | `../DECISIONS.md`, decision 27 |
+| `HoldEndsByCustodian` | Only the custodian of a Hold Note ends the hold, or the Regulator. | `../DECISIONS.md`, decision 27 |
+| `LendingReleasesToPledgerOrLender` | A CCB whose custodian is the Lending contract goes to the pledger or to the lender of its Loan Note, unless the Regulator ended the hold. This is a rule of the Lending contract. The CCB contract no longer has it, and it is false for another custodian (`W_HoldEndsWithHolderOrLender`). | `../DECISIONS.md`, decisions 23 and 27 |
+| `PledgerProtected` | A CCB that was pledged through the Lending contract comes back only to the pledger, in a transaction of the pledger. The Lender that the Loan Note names takes it only in its own transaction and only after the maturity date. | `../DECISIONS.md`, decision 23 |
+| `LenderProtected` | A hold of the Lending contract ends only in a transaction that gives the CCB to the Lender of the open Loan Note, or that pays this Lender the advance and the fee that it committed its money for, unless the Regulator ended the hold. | `../DECISIONS.md`, decisions 22 and 26 |
+| `LoanMatchesHold` | A hold whose custodian is the Lending contract has a Loan Note, and a Loan Note has such a hold. The pledger of the note is the holder of the Hold Note, its lender is the Lender, and its fee is the fee of the Lender's commitment. Checked where no authority acts. | `../DECISIONS.md`, decisions 25, 26 and 27 |
+| `PartiesKeepTheRecord` | Where the authorities act: no step of a party that is not the Regulator or the Lending Authority makes the Loan Note differ from the hold. | `../DECISIONS.md`, decision 25 |
 | `OnlyTheLendingAuthorityClosesALoanAlone` | If a Loan Note goes while its CCB stays where it is, the Lending Authority removed it. The Regulator of the CCB contract has no power in the Lending contract. | `../DECISIONS.md`, decision 26 |
-| `AdvanceNeedsPledge` | The Lender's commitment goes down only when the Lender cancels it, or by one advance to the FIDC, in a transaction that locks a CCB of the FIDC for the Lender before the maturity date. | `../DECISIONS.md`, decision 23 |
+| `AdvanceNeedsPledge` | The Lender's commitment goes down only when the Lender cancels it, or by one advance to the FIDC, in a transaction that puts a CCB of the FIDC on hold for the Lending contract before the maturity date, and makes a Loan Note that names the Lender. | `../DECISIONS.md`, decision 23 |
 | `EventuallyAllClosed` | On the happy path, each loan is repaid and its CCB is burnt. | |
 | `PageRefinement` | Each step of the protocol model, in the order of the page, is a step of the page model. | |
 
@@ -247,7 +257,8 @@ without collisions.
 | approval marker = H(token id, recipient, settlement, H(money, loan amount, debtor)) | `[loan, recipient, settlement, amount]` |
 | Pending Note with lock = H(releaser, H(ccb, token id, units, fidc)) | `[maker, taker, amount, releaser, ccb, loan, fidc]` |
 | deposit marker = H(H(releaser, H(ccb, token id, units)), amount) | `[releaser, ccb, loan, amount]` |
-| Pledge Note of a pledger, with the lender, the token id and lock = H(releaser, pledge hash) | `pledge[loan] = [pledger, lender, releaser, funded]` |
+| Hold Note of a holder, with the token id, the amount and lock = H(custodian, terms hash) | `hold[loan] = [holder, custodian]` |
+| the approval of a custodian (a chain of markers: each odd one approves, each even one revokes) | `custodian \in custodians` |
 | the Lender's commitment, with the taker FIDC and lock = H(Lending contract, H(ccb, money, the rates)) | `credit`, the check `credit:taker`, and `CriteriaBindCcb` |
 
 - `"Settlement contract"` is the address of the Settlement contract. A marker or a lock that names a party in that
@@ -256,47 +267,71 @@ without collisions.
   the real contract. `"Fake"` is any other contract. Each call to it succeeds and changes nothing real.
 - `units` is the number of units of the CCB. It is always the repayment amount, which the token id
   binds, so the model has no field for it.
+- A custodian is the Lending contract or a party. A hold that names a party as its custodian is a hold of
+  that party's own account, or of another custodian contract that does what the party says.
 
 ## Assumptions
 
 The model does not include these, so a pass says nothing about them:
 
 - **Cryptography.** Hashes do not collide, a proof cannot be forged, and encryption hides what it must.
-- **Authwits.** A party gives an authwit only for a transaction that it sends itself. So a transfer or
-  a burn "from" a party is always sent by that party. `NoTheft` and `NoCcbTheft` depend on this.
+- **Authwits.** A party gives an authwit only for a transaction that it sends itself. So a transfer, a
+  burn or a hold "from" a party is always sent by that party. `NoTheft` and `NoCcbTheft` depend on this.
 - **Notes.** A balance is one number. The model has no note selection, no limit of 8 notes for each
   call, and no race between two transactions that nullify the same note (a spend and a freeze, a spend
   and a force transfer, two draw-downs against one commitment).
 - **The CCB is whole.** One party holds all the units of a CCB. The contracts permit a split, and a
-  holder of a part cannot claim (`PHASE_2.md`, step 5).
+  holder of a part cannot claim (`PHASE_2.md`, step 5). `CCB.hold` can take a part of the units of a
+  holder. In the model a hold takes the whole CCB.
 - **One money contract.** The token id binds the money contract, so a loan in a different money contract
   is a different loan. Nobody mints or burns money (`mint_to_private`, `burn_private` of `Stablecoin`).
 - **Registration.** Each party is registered, and each wallet knows the registration ids that it needs.
 - **Time.** A marker is usable in the step after the one that made it. The contracts require an earlier
-  block (`assert_settled`). The maturity date is one event for each loan.
+  block (`assert_settled`). The maturity date is one event for each loan. A revocation of a custodian
+  stops a hold in the next step. In the contracts a hold that was proved before the revocation can still
+  be included, until it expires 600 seconds after its anchor block.
 - **Freeze.** A party is Frozen or it is not. The model does not include an unfreeze of a party that is
   not Frozen, which leaves two freeze notes.
 - **Privacy.** The only fact about privacy in the protocol model is `leak`. It records a claimant that
   pays the fee of its claim in public. The model does not include who can decrypt which log. `knows` in the page model is a
   table that is written by hand, and the refinement copies it. So `DebtorNeverLearnsHolder` is a check
-  of that table only, in the two models.
+  of that table only, in the two models. The events are not in the model. The CCB contract now sends
+  its Regulator `Held` (the holder, the custodian, the token id, the amount and the lock) and
+  `HoldRedeemed` (the holder, the recipient, the token id, the amount and the lock). They do not name
+  the terms of the loan, and the Regulator learns the Lender only if the Lender takes the CCB. The
+  Lending contract sends `Pledged` to the Lender only. The page model has no Regulator in `knows`, so
+  none of its rules changes.
 - **The forward flow.** `set_allowance`, `draw_down` and the Cancel of a commitment are a proposal.
   There is no contract code to compare them with. The model assumes that the Settlement contract recomputes `P`,
   that a draw-down fails when the commitment is too small, that only the FIDC can cancel the commitment,
   and (with `CriteriaBindCcb = TRUE`) that the criteria name the CCB contract.
 - **The collateral phase.** The actions of the collateral phase were written from the design in
-  `../DECISIONS.md` (decision 23), before the Noir code. The Noir code (`contracts/lending`, and the
-  pledge functions of `contracts/ccb`) was then written from the same design. Its tests
-  (`contracts/tests/src/lending` and `contracts/tests/src/ccb/pledge.nr`) check each guard that the
-  model has. No second reviewer compared this part of the model with the code. One Pledge Note for each
+  `../DECISIONS.md` (decision 23), before the Noir code. The hold, the custodians and the checks that
+  moved to the Lending contract were then written from the Noir code of decision 27
+  (`contracts/lending`, the hold functions of `contracts/ccb`, and `contracts/compliance/src/custody.nr`).
+  The tests of that code (`contracts/tests/src/lending`, `contracts/tests/src/ccb/hold.nr` and
+  `contracts/tests/src/ccb/custodian.nr`) have a test for each guard that the model has. No second
+  reviewer compared this part of the model with the code. One Hold Note for each
   loan holds the whole CCB. The pledge hash and the advance rate are not in the model. The Lending contract computes `A`,
   and the model assumes that. The Lender has one commitment, for the FIDC, and cannot set a second one.
+- **Custodians.** A custodian is the Lending contract or a party. The model has no code for a custodian
+  contract that is not the Lending contract. Such a contract does what the party that controls it says,
+  which is the worst case. The counterparty of a hold is not in the model, because it is only sent the
+  Hold Note. The registration of the counterparty and of the recipient is not in the model.
 - **The loan record and the fee.** The Loan Note was written from decision 25 of `../DECISIONS.md`, and
   the fixed fee and the Lending Authority from decision 26, before the Noir code. The model has no clock:
   the fee does not change with time, and the maturity date is its own event. The model has one Loan Note
   for each loan. The contract makes a second one for a CCB that is pledged again after the Regulator
-  released it, and the model then keeps the new one. The model has one Regulator for the CCB contract and
+  ended its hold, and the model then keeps the new one. The model has one Regulator for the CCB contract and
   the money contract, and the Lending Authority as a third caller.
+- **One Lender.** The model has one Lender, so it cannot show this case, which comes from the Noir code
+  and not from TLC. The Hold Note does not name the Lender. A Loan Note that stays after `force_redeem`
+  of the CCB contract (risk 22 of `docs/RISKS.md`) must not end a later hold of the same pledger on the
+  same CCB that is for the advance of a second Lender. The first version of the hold permitted this,
+  because its lock did not name the Lender. The lock of a hold of the Lending contract is now the hash of
+  the Lending contract, the money contract, the principal, the fee, the maturity date and the Lender, so
+  the Loan Note of one Lender finds no Hold Note of another. Two contract tests cover this
+  (`contracts/tests/src/lending/regulator.nr`). No scenario of the model has two Lenders.
 - **The order of the page.** `PageRefinement` uses the order of steps of the page (`PageNext`). The
   protocol permits more: a deposit before the Settle, a Cancel of the commitment after it, a
   maturity date before the Settle, a repayment without a pledge, a maturity date while the CCB is
@@ -308,7 +343,7 @@ The model does not include these, so a pass says nothing about them:
 
 ## Mutants that survive
 
-For seven mutants TLC finds no error, and `mutants.txt` expects that. In most cases the check that the
+For four mutants TLC finds no error, and `mutants.txt` expects that. In most cases the check that the
 mutant removes is a second defence, and a different check does the work. The table gives the reason for
 each.
 
@@ -316,9 +351,22 @@ each.
 |---|---|
 | `p-settle-ignores-cancel-flag`, `m-cancelled-allowance-not-checked` | A Cancel sets the allowance to 0, so the check "the allowance covers `P`" already stops the Settle. |
 | `p-pledge-ignores-commitment` | On the page the Lender's commitment always covers the advance. `m-credit-not-checked` shows that the check is necessary in the protocol. |
-| `m-redeem-of-a-direct-pledge` | A pledger that pledged directly is the releaser of its own Pledge Note. If the Lending contract could release that note also, the pledger would pay the redemption for a CCB that it can take back without a payment. That harms only the pledger, and no rule is about it. In the contracts the lock stops it. |
-| `m-redeem-without-a-loan-note`, `m-claim-without-a-loan-note` | A redeem and a claim each check the pledger or the lender two times: in the Pledge Note and in the Loan Note. Without the check of the Loan Note, the check of the Pledge Note still stops a wrong caller, and the reverse. The mutants `m-redeem-by-another-party`, `m-ccb-taken-by-another-party` and `m-claim-of-a-direct-pledge` remove the two checks together, and a rule then fails. |
 | `m-settlement-claim-twice` | The burn of the CCB stops a second claim through the Settlement. The "claimed" nullifier is for a release by a different path (`PHASE_2.md`, Notes). `m-direct-claim-twice` shows that it is necessary there. |
+
+Three mutants of the collateral phase survived before decision 27, and a rule fails for each now:
+
+- `m-claim-without-a-loan-note` is now `m-ccb-taken-by-another-party`. A claim checks the lender in one
+  place only, the Loan Note, because the Hold Note does not name a lender. Without that check
+  `PledgerProtected` fails.
+- `m-redeem-of-a-direct-pledge` is now `m-redeem-of-a-direct-hold`. It lets the Lending contract end a
+  hold of another custodian. `HoldEndsByCustodian` fails in `MCLendingRegulator.cfg`, where a Loan Note
+  stays after the Regulator ended its hold, and the holder then puts the CCB on hold with another
+  custodian. `m-claim-of-a-direct-hold` is the same for a claim.
+- `m-redeem-without-a-loan-note` still survives in `MCLending.cfg`, because a redeem checks the pledger
+  two times: the Hold Note is stored under the caller, and the Loan Note is stored under the caller. It
+  now runs in `MCLendingRegulator.cfg`. There the Lending Authority closes the loan, the FIDC then
+  redeems with no payment to the Lender, and `LenderProtected` fails. This change does not come from
+  decision 27.
 
 ## Findings
 
@@ -393,16 +441,18 @@ behaviour of the model that I compared with the Noir code. It is not a test on a
 12. **An FIDC that does not redeem loses the CCB, and the redeem has no time limit.** After the maturity
     date the Lender can take a pledged CCB and claim the repayment as the holder
     (`W_LenderNeverTakesCcb`, `W_LenderNeverCollects`). Until the Lender does that, the FIDC can still
-    redeem (`W_RedeemOnlyBeforeMaturity`). The two calls spend the same Pledge Note, so one of them
-    succeeds.
+    redeem (`W_RedeemOnlyBeforeMaturity`). The two calls spend the same Hold Note and the same Loan
+    Note, so one of them succeeds.
 13. **An FIDC that is Frozen in the money contract cannot redeem.** The Lender then takes the CCB after
     the maturity date, unless the Regulator acts (`W_FrozenFidcKeepsCollateral`). `../DECISIONS.md`
     (decision 23) accepts this for the demo. The product owner has not confirmed it.
-14. **A pledged CCB is outside the account freeze and outside `force_transfer`.** `release_pledge` has no
-    account freeze check, as `release` has none, so a pledged CCB leaves a pledger that was Frozen after
-    the pledge (`W_FrozenPledgerKeepsPledge`). This is the class of finding 4. The Regulator's power for
-    it is `force_release_pledge` (`W_RegulatorNeverReleasesPledge`), which is a new step of the freeze
-    procedure.
+14. **A CCB on hold is outside the account freeze and outside `force_transfer`.** `redeem` of the CCB
+    contract has no account freeze check, as `release` has none, so a CCB on hold leaves a holder that
+    was Frozen after the hold (`W_FrozenHolderKeepsHold`). This is the class of finding 4. The
+    Regulator's power for it is `force_redeem` of the CCB contract (`W_RegulatorNeverEndsAHold`), which
+    is a step of the freeze procedure. Since decision 27 a holder can no longer do this alone: it cannot
+    put its own CCB on hold, unless the Regulator approved it as a custodian
+    (`HoldNeedsApprovedCustodian`, and the mutant `m-hold-without-an-approved-custodian`).
 15. **The criteria of the Lender's commitment must name the CCB contract.** This is finding 5 for the
     Lender. If they do not, the FIDC calls the Lending contract with a contract of its own, draws the
     advance, and pledges nothing (`W_AdvanceNeedsRealCcb` with `CriteriaBindCcb = FALSE`, and the mutant
@@ -413,6 +463,34 @@ behaviour of the model that I compared with the Noir code. It is not a test on a
 16. **The page shows one of the orders that the protocol permits.** In the protocol the FIDC can hold the
     CCB to maturity without a pledge, and can pledge it more than one time. `PageRefinement` holds for
     the order of the page.
+
+**The hold and the custodians** (`../DECISIONS.md`, decision 27). These three findings are new, and the
+product owner has not decided on them.
+
+17. **The approval of a custodian is a trust decision of the Regulator.** The CCB contract no longer
+    checks who receives a CCB when a hold ends. A custodian that is not the Lending contract gives the
+    CCB of a holder to itself or to another party (`W_HoldEndsWithHolderOrLender`), also when the holder
+    is Frozen (`W_FrozenHolderKeepsHold`). The rule "the CCB goes to the pledger or to the Lender" is now in the Lending contract
+    only (`LendingReleasesToPledgerOrLender`). An error in the recipient that the Lending contract names
+    is no longer stopped by the CCB contract (the mutants `m-redeem-sends-the-ccb-to-another-party` and
+    `m-claim-sends-the-ccb-to-another-party`). Two things still protect a holder. A custodian cannot take
+    a CCB that its holder did not give it (`NoCcbTheft`, and the mutant `m-hold-without-authwit`). No
+    address is a custodian without the Regulator (`HoldNeedsApprovedCustodian`,
+    `OnlyTheRegulatorChangesCustodians`). This is risk 23 of `docs/RISKS.md`.
+18. **A revocation stops new holds, and it does not end a hold.** After the Regulator revokes the Lending
+    contract, a pledge fails (`HoldNeedsApprovedCustodian`). The CCBs that are pledged stay on hold
+    (`W_NoHoldOfARevokedCustodian`). The pledger can still redeem and the Lender can still take the CCB
+    (`RevocationDoesNotStopARedeem`, `W_RevokedCustodianCannotRedeem`). The same is true for a custodian
+    that the Regulator no longer trusts: it can still give the CCBs that it holds to a party of its
+    choice. So after a revocation the Regulator must end each open hold of that custodian with
+    `force_redeem` of the CCB contract, if the custodian must not end it. An approval can be given again
+    (`W_RevocationIsFinal`).
+19. **The Loan Note is the only record of the Lender.** The Hold Note does not name a lender. A redeem
+    pays the Lender of the Loan Note, and a claim checks its caller against the Loan Note only. Before
+    decision 27 the CCB contract checked the lender a second time. The mutant that removes the check of
+    the Loan Note in a claim survived then, and `PledgerProtected` fails for it now
+    (`m-ccb-taken-by-another-party`). See also One Lender in Assumptions, for a case that the model
+    cannot show and that the lock of the hold prevents.
 
 ## Review of the model
 

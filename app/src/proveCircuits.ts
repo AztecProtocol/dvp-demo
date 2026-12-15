@@ -51,7 +51,7 @@ export const PROVE_SPECS: Readonly<Record<ProveActionType, ProveActionSpec>> = {
     prover: 'FIDC',
     rows: [
       { group: 'App circuits', name: 'Lending::pledge' },
-      { group: 'App circuits', name: 'CCB::pledge' },
+      { group: 'App circuits', name: 'CCB::hold' },
       { group: 'App circuits', name: 'Stablecoin::draw_down (Lender’s commitment → FIDC)' },
       ...kernelAndRollupRows(2),
     ],
@@ -63,7 +63,7 @@ export const PROVE_SPECS: Readonly<Record<ProveActionType, ProveActionSpec>> = {
     rows: [
       { group: 'App circuits', name: 'Lending::redeem' },
       { group: 'App circuits', name: 'Stablecoin::transfer_private_to_private (FIDC → Lender)' },
-      { group: 'App circuits', name: 'CCB::release_pledge' },
+      { group: 'App circuits', name: 'CCB::redeem' },
       ...kernelAndRollupRows(2),
     ],
   },

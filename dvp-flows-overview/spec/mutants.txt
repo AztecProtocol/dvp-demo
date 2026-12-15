@@ -94,33 +94,44 @@ m-forced-release-by-a-party|DvPProtocol.tla|/^ForceReleaseRepayment/,/UNCHANGED/
 m-forced-release-counts-as-a-claim|DvPProtocol.tla|/^ForceReleaseRepayment/,/UNCHANGED/ s/forced' = forced .cup .d./forced' = forced/|MCProtocol.tla|MCRegulatorDeposit.cfg|RepaymentToBurner|
 
 m-pledge-without-the-ccb|DvPProtocol.tla|/pledge:holder/ s/holder\[l\] = c /TRUE /|MCProtocol.tla|MCLending.cfg|NoCcbTheft|
-m-pledge-leaves-the-ccb-with-the-fidc|DvPProtocol.tla|/pledge:locks/ s/= "Pledged"\]/= c]/|MCProtocol.tla|MCLending.cfg|PledgeConsistent|
-m-pledge-names-another-lender|DvPProtocol.tla|/pledge:lender/ s/PledgeOf\(c, "Lender"/PledgeOf(c, "Other"/|MCProtocol.tla|MCLending.cfg|AdvanceNeedsPledge|
+m-pledge-leaves-the-ccb-with-the-fidc|DvPProtocol.tla|/pledge:locks/ s/= "OnHold"\]/= c]/|MCProtocol.tla|MCLending.cfg|HoldConsistent|
+m-pledge-names-another-lender|DvPProtocol.tla|/loan:records/ s/LoanOf\(c, "Lender", f\)/LoanOf(c, "Other", f)/|MCProtocol.tla|MCLending.cfg|AdvanceNeedsPledge|
+m-pledge-held-by-the-pledger|DvPProtocol.tla|/hold:custodian/ s/HoldOf\(c, "Lending"\)/HoldOf(c, c)/|MCProtocol.tla|MCLending.cfg|AdvanceNeedsPledge|
 m-pledge-after-maturity|DvPProtocol.tla|/pledge:before-maturity/d|MCProtocol.tla|MCLending.cfg|AdvanceNeedsPledge|
 m-advance-to-another-taker|DvPProtocol.tla|/credit:taker/d|MCProtocol.tla|MCLending.cfg|AdvanceNeedsPledge|
 m-credit-not-bound-to-ccb-contract|DvPProtocol.tla|/credit:ccb/d|MCProtocol.tla|MCLending.cfg|AdvanceNeedsPledge|
 m-credit-not-checked|DvPProtocol.tla|/credit:enough/d|MCProtocol.tla|MCLending.cfg|TypeOK|
 m-cancel-keeps-credit|DvPProtocol.tla|/^CancelCredit ==/,/UNCHANGED/ s/credit' = 0/credit' = credit/|MCProtocol.tla|MCLending.cfg|Conservation|
 m-redeem-by-another-party|DvPProtocol.tla|/redeem:pledger/d;/redeem:record/d|MCProtocol.tla|MCLending.cfg|PledgerProtected|
-m-redeem-pays-nobody|DvPProtocol.tla|/redeem:pays-lender/ s/, !\[pledge\[l\].lender\] = @ \+ \(A \+ loanRec\[l\].fee\)//|MCProtocol.tla|MCLending.cfg|Conservation|
-m-redeem-pays-another-party|DvPProtocol.tla|/redeem:pays-lender/ s/!\[pledge\[l\].lender\]/!["Other"]/|MCProtocol.tla|MCLending.cfg|LenderProtected|
-m-redeem-of-a-direct-pledge|DvPProtocol.tla|/pledge-lock:redeem/d|MCProtocol.tla|MCLending.cfg|SURVIVES|
+m-redeem-pays-nobody|DvPProtocol.tla|/redeem:pays-lender/ s/, !\[loanRec\[l\].lender\] = @ \+ \(A \+ loanRec\[l\].fee\)//|MCProtocol.tla|MCLending.cfg|Conservation|
+m-redeem-pays-another-party|DvPProtocol.tla|/redeem:pays-lender/ s/!\[loanRec\[l\].lender\]/!["Other"]/|MCProtocol.tla|MCLending.cfg|LenderProtected|
+m-redeem-sends-the-ccb-to-another-party|DvPProtocol.tla|/redeem:to-pledger/ s/= c\]/= "Other"]/|MCProtocol.tla|MCLending.cfg|PledgerProtected|
+m-redeem-of-a-direct-hold|DvPProtocol.tla|/hold-lock:redeem/d|MCProtocol.tla|MCLendingRegulator.cfg|HoldEndsByCustodian|
 m-lender-takes-ccb-before-maturity|DvPProtocol.tla|/claim:after-maturity/d|MCProtocol.tla|MCLending.cfg|PledgerProtected|
-m-ccb-taken-by-another-party|DvPProtocol.tla|/claim:lender/d;/claim:record/d|MCProtocol.tla|MCLending.cfg|PledgerProtected|
-m-claim-of-a-direct-pledge|DvPProtocol.tla|/pledge-lock:claim/d;/claim:record/d|MCProtocol.tla|MCLending.cfg|ReleaseByReleaser|
-m-release-by-any-caller|DvPProtocol.tla|/pledge-lock:caller/d|MCProtocol.tla|MCLending.cfg|PledgerProtected|
-m-release-to-any-address|DvPProtocol.tla|/release:to/d|MCProtocol.tla|MCLending.cfg|ReleaseToPledgerOrLender|
+m-ccb-taken-by-another-party|DvPProtocol.tla|/claim:record/d|MCProtocol.tla|MCLending.cfg|PledgerProtected|
+m-claim-sends-the-ccb-to-another-party|DvPProtocol.tla|/claim:to-lender/ s/= c\]/= "Other"]/|MCProtocol.tla|MCLending.cfg|LendingReleasesToPledgerOrLender|
+m-claim-of-a-direct-hold|DvPProtocol.tla|/hold-lock:claim/d|MCProtocol.tla|MCLendingRegulator.cfg|HoldEndsByCustodian|
+m-redeem-by-any-caller|DvPProtocol.tla|/hold-lock:caller/d|MCProtocol.tla|MCLending.cfg|PledgerProtected|
+m-direct-redeem-by-any-caller|DvPProtocol.tla|/hold-lock:caller/d|MCProtocol.tla|MCLending.cfg|HoldEndsByCustodian|
+
+m-pledge-without-an-approved-custodian|DvPProtocol.tla|/custodian:approved-lending/d|MCProtocol.tla|MCLendingRegulator.cfg|HoldNeedsApprovedCustodian|
+m-hold-without-an-approved-custodian|DvPProtocol.tla|/custodian:approved-direct/d|MCProtocol.tla|MCLending.cfg|HoldNeedsApprovedCustodian|
+m-hold-without-authwit|DvPProtocol.tla|/auth:ccb-hold/d|MCProtocol.tla|MCLending.cfg|NoCcbTheft|
+m-custodian-approved-by-a-party|DvPProtocol.tla|/^ApproveCustodian/,/UNCHANGED/ s/caller' = "Regulator"/caller' = "Other"/|MCProtocol.tla|MCLendingRegulator.cfg|OnlyTheRegulatorChangesCustodians|
+m-custodian-revoked-by-a-party|DvPProtocol.tla|/^RevokeCustodian/,/UNCHANGED/ s/caller' = "Regulator"/caller' = "Other"/|MCProtocol.tla|MCLendingRegulator.cfg|OnlyTheRegulatorChangesCustodians|
+m-redeem-needs-an-approved-custodian|DvPProtocol.tla|/hold-lock:caller/ s/hold\[l\].custodian = c /hold[l].custodian \\in {c} \\cap custodians /|MCProtocol.tla|MCLendingRegulator.cfg|RevocationDoesNotStopARedeem|
+m-lending-redeem-needs-an-approved-custodian|DvPProtocol.tla|/hold-lock:redeem/ s/hold\[l\].custodian = "Lending" /hold[l].custodian \\in {"Lending"} \\cap custodians /|MCProtocol.tla|MCLendingRegulator.cfg|RevocationDoesNotStopARedeem|
+m-lending-claim-needs-an-approved-custodian|DvPProtocol.tla|/hold-lock:claim/ s/hold\[l\].custodian = "Lending" /hold[l].custodian \\in {"Lending"} \\cap custodians /|MCProtocol.tla|MCLendingRegulator.cfg|RevocationDoesNotStopARedeem|
 
 m-frozen-pledger-pledges|DvPProtocol.tla|/freeze:pledger/d|MCProtocol.tla|MCLendingRegulator.cfg|FrozenHoldingsDoNotDecrease|
-m-frozen-pledger-pledges-directly|DvPProtocol.tla|/freeze:direct-pledger/d|MCProtocol.tla|MCLendingRegulator.cfg|FrozenHoldingsDoNotDecrease|
+m-frozen-holder-holds-directly|DvPProtocol.tla|/freeze:direct-holder/d|MCProtocol.tla|MCLendingRegulator.cfg|FrozenHoldingsDoNotDecrease|
 m-frozen-fidc-redeems|DvPProtocol.tla|/freeze:redeemer/d|MCProtocol.tla|MCLendingRegulator.cfg|FrozenHoldingsDoNotDecrease|
-m-forced-pledge-release-by-a-party|DvPProtocol.tla|/forced:regulator/ s/"Regulator"/"Other"/|MCProtocol.tla|MCLendingRegulator.cfg|ReleaseToPledgerOrLender|
-m-pledge-makes-no-loan-note|DvPProtocol.tla|/loan:records/ s/LoanOf\(c, "Lender", f\)/NoLoan/|MCProtocol.tla|MCLending.cfg|LoanMatchesPledge|
-m-redeem-keeps-the-loan-note|DvPProtocol.tla|/redeem:closes-record/ s/= \[loanRec EXCEPT !\[l\] = NoLoan\]/= loanRec/|MCProtocol.tla|MCLending.cfg|LoanMatchesPledge|
-m-claim-keeps-the-loan-note|DvPProtocol.tla|/claim:closes-record/ s/= \[loanRec EXCEPT !\[l\] = NoLoan\]/= loanRec/|MCProtocol.tla|MCLending.cfg|LoanMatchesPledge|
-m-redeem-without-a-loan-note|DvPProtocol.tla|/redeem:record/d|MCProtocol.tla|MCLending.cfg|SURVIVES|
-m-claim-without-a-loan-note|DvPProtocol.tla|/claim:record/d|MCProtocol.tla|MCLending.cfg|SURVIVES|
+m-forced-end-of-a-hold-by-a-party|DvPProtocol.tla|/forced:regulator/ s/"Regulator"/"Other"/|MCProtocol.tla|MCLendingRegulator.cfg|LendingReleasesToPledgerOrLender|
+m-pledge-makes-no-loan-note|DvPProtocol.tla|/loan:records/ s/LoanOf\(c, "Lender", f\)/NoLoan/|MCProtocol.tla|MCLending.cfg|LoanMatchesHold|
+m-redeem-keeps-the-loan-note|DvPProtocol.tla|/redeem:closes-record/ s/= \[loanRec EXCEPT !\[l\] = NoLoan\]/= loanRec/|MCProtocol.tla|MCLending.cfg|LoanMatchesHold|
+m-claim-keeps-the-loan-note|DvPProtocol.tla|/claim:closes-record/ s/= \[loanRec EXCEPT !\[l\] = NoLoan\]/= loanRec/|MCProtocol.tla|MCLending.cfg|LoanMatchesHold|
+m-redeem-without-a-loan-note|DvPProtocol.tla|/redeem:record/d|MCProtocol.tla|MCLendingRegulator.cfg|LenderProtected|
 m-loan-closed-by-a-party|DvPProtocol.tla|/forced:close-by-authority/ s/LendingAuthority/"Other"/|MCProtocol.tla|MCLendingRegulator.cfg|PartiesKeepTheRecord|
-m-pledge-with-a-lower-fee|DvPProtocol.tla|/credit:fee/d|MCProtocol.tla|MCLending.cfg|LoanMatchesPledge|
+m-pledge-with-a-lower-fee|DvPProtocol.tla|/credit:fee/d|MCProtocol.tla|MCLending.cfg|LoanMatchesHold|
 m-fee-is-not-paid|DvPProtocol.tla|/^LendRedeem/,/UNCHANGED/ s/\(A \+ loanRec\[l\].fee\)/A/g|MCProtocol.tla|MCLending.cfg|LenderProtected|
 m-loan-closed-by-the-regulator-of-the-ccb|DvPProtocol.tla|/forced:close-by-authority/ s/LendingAuthority/"Regulator"/|MCProtocol.tla|MCLendingRegulator.cfg|OnlyTheLendingAuthorityClosesALoanAlone|

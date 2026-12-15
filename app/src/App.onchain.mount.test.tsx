@@ -54,10 +54,10 @@ describe('mounting the root component twice: the On-chain Flow lane stays indepe
 
     for (const laneEl of [laneA, laneB]) {
       const boxes = laneEl.querySelectorAll('[data-box]')
-      expect(boxes.length).toBe(8)
-      for (const key of ['Lender', 'Lending contract']) {
-        expect(laneEl.querySelectorAll(`[data-box="${key}"]`).length).toBe(1)
-      }
+      expect(boxes.length).toBe(6)
+      expect(laneEl.querySelector('[data-box="Lending contract"]')).toBeNull()
+      expect(laneEl.querySelector('[data-box="Lender"]')).toBeNull()
+      expect(laneEl.querySelector('[data-state-placeholder="Lending contract"]')).toBeNull()
       const litPath = laneEl.querySelector('path[data-arrow="f1"][data-arrow-state="lit"]')
       expect(litPath).toBeTruthy()
       const labelWrapper = laneEl.querySelector('[data-arrow-label="f1"]')
@@ -152,7 +152,7 @@ describe('mounting the root component twice: the On-chain Flow lane stays indepe
     expect(currentStepOfA()).toContain('Step 5 / 10')
     expect(litKeysOf(laneA).sort()).toEqual(['h2', 'h3'])
     expect(highlightedOf(laneA)).toEqual(['CCB contract', 'Lending contract', 'Stablecoin contract'])
-    expect(laneA.querySelector('[data-box="FIDC"] [data-line-value="CCB"]')?.textContent).toBe('pledged')
+    expect(laneA.querySelector('[data-box="FIDC"] [data-line-value="CCB"]')?.textContent).toBe('on hold')
 
     clickInA((text) => text === 'Next step')
     expect(currentStepOfA()).toContain('Step 6 / 10')

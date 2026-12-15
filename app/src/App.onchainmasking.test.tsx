@@ -158,7 +158,7 @@ const CCB_SLOTS: Slot[] = [
   { slot: 'ccb:holder:SCD', item: 'ccbState:holder:SCD', whenHidden: 'encrypted', find: (l) => l.querySelector('[data-ccb-value="SCD"]') },
   { slot: 'ccb:holder:FIDC', item: 'ccbState:holder:FIDC', whenHidden: 'encrypted', find: (l) => l.querySelector('[data-ccb-value="FIDC"]') },
   { slot: 'ccb:holder:Lender', item: 'ccbState:holder:Lender', whenHidden: 'encrypted', find: (l) => l.querySelector('[data-ccb-value="Lender"]') },
-  { slot: 'ccb:pledged', item: 'ccbState:pledged', whenHidden: 'encrypted', find: (l) => l.querySelector('[data-ccb-value="pledged"]') },
+  { slot: 'ccb:onHold', item: 'ccbState:onHold', whenHidden: 'encrypted', find: (l) => l.querySelector('[data-ccb-value="onHold"]') },
   { slot: 'ccb:nullifiers', item: 'ccbState:nullifiers', whenHidden: 'encrypted', find: (l) => l.querySelector('[data-ccb-value="nullifiers"]') },
 ]
 
@@ -177,12 +177,6 @@ const STABLECOIN_SLOTS: Slot[] = [
       find: (l: Element) => l.querySelector(`[data-stablecoin-cell="${party}:pending"]`),
     },
   ]),
-  {
-    slot: 'stablecoin:heldForBearer',
-    item: 'stablecoinState:heldForBearer',
-    whenHidden: 'encrypted',
-    find: (l) => l.querySelector('[data-stablecoin-cell="heldForBearer:balance"]'),
-  },
   {
     slot: 'stablecoin:nullifiers',
     item: 'stablecoinState:nullifiers',
@@ -208,8 +202,60 @@ const LENDING_SLOTS: Slot[] = (['loan', 'principal', 'fee', 'owed'] as const).ma
 
 const ALL_SLOTS: Slot[] = [...PARTY_SLOTS, ...CCB_SLOTS, ...LENDING_SLOTS, ...STABLECOIN_SLOTS, ...ARROW_SLOTS]
 
+const SLOTS_ON_SCREEN_IN_PHASE_2_ONLY = new Set([
+  ...[...PARTY_SLOTS.filter((s) => s.slot.startsWith('partyBox:Lender:')), ...LENDING_SLOTS].map((s) => s.slot),
+  'ccb:holder:Lender',
+  'stablecoin:Lender:balance',
+  'stablecoin:Lender:pending',
+])
+
+const LENDER_PARTY_BOX_LINES = ['[data-box="Lender"] [data-line-value="BRLx note"]', '[data-box="Lender"] [data-line-value="CCB"]']
+
+const LENDER_CELLS_OF_THE_STATE_PANELS = [
+  '[data-ccb-value="Lender"]',
+  '[data-stablecoin-cell="Lender:balance"]',
+  '[data-stablecoin-cell="Lender:pending"]',
+]
+
+const ALL_THAT_IS_ON_SCREEN_IN_PHASE_2_ONLY =
+  '[data-box="Lender"], [data-box="Lending contract"], [data-state-box="Lending"], [data-ccb-row="Lender"], [data-stablecoin-row="Lender"]'
+
+function isLendingPhaseAt(n: number): boolean {
+  return n >= 4 && n <= 7
+}
+
+function expectNoLenderBoxAndNoLendingStateBox(laneEl: Element, where: string) {
+  expect(laneEl.querySelector('[data-box="Lender"]'), `${where} no Lender party box outside Phase 2`).toBeNull()
+  expect(laneEl.querySelector('[data-box="Lending contract"]'), `${where} no Lending contract box outside Phase 2`).toBeNull()
+  expect(laneEl.querySelector('[data-state-box="Lending"]'), `${where} no Lending state box outside Phase 2`).toBeNull()
+  expect(laneEl.querySelector('[data-lending-value]'), `${where} no Lending state value outside Phase 2`).toBeNull()
+  expect(laneEl.querySelector('[data-ccb-row="Lender"]'), `${where} no Lender row in the CCB state outside Phase 2`).toBeNull()
+  expect(laneEl.querySelector('[data-stablecoin-row="Lender"]'), `${where} no Lender row in the Stablecoin state outside Phase 2`).toBeNull()
+  for (const selector of LENDER_CELLS_OF_THE_STATE_PANELS) {
+    expect(laneEl.querySelector(selector), `${where} no ${selector} outside Phase 2`).toBeNull()
+  }
+  expect(laneEl.querySelector(ALL_THAT_IS_ON_SCREEN_IN_PHASE_2_ONLY), `${where} nothing of Phase 2 is on screen`).toBeNull()
+  const viewerButtons = Array.from(laneEl.querySelectorAll('button[aria-pressed]'), (button) => button.textContent)
+  expect(viewerButtons, `${where} the viewer buttons outside Phase 2`).toEqual(['Outsider', 'Debtor', 'SCD', 'FIDC', 'CCB Authority', 'Stablecoin Authority'])
+}
+
+function expectNoHeldForBearerRow(laneEl: Element, where: string) {
+  expect(laneEl.querySelector('[data-stablecoin-row="heldForBearer"]'), `${where} no "Held for bearer" row`).toBeNull()
+  expect(laneEl.querySelector('[data-stablecoin-cell^="heldForBearer"]'), `${where} no "Held for bearer" cell`).toBeNull()
+  expect(laneEl.textContent, `${where} no "Held for bearer" text`).not.toContain('Held for bearer')
+}
+
+function laneTextWithoutTheBoxesOfPhase2(laneEl: Element): string {
+  const copy = laneEl.cloneNode(true) as Element
+  for (const el of Array.from(copy.querySelectorAll(ALL_THAT_IS_ON_SCREEN_IN_PHASE_2_ONLY))) el.remove()
+  for (const button of Array.from(copy.querySelectorAll('button[aria-pressed]'))) {
+    if (['Lender', 'Lending Authority'].includes(button.textContent ?? '')) button.remove()
+  }
+  return normalize(copy.textContent ?? '')
+}
+
 const FIDC_PARTY_BOX_CCB_SLOT = 'partyBox:FIDC:CCB'
-const WORD_PLEDGED = 'pledged'
+const WORD_ON_HOLD = 'on hold'
 
 type StateBox = 'CCB' | 'Lending' | 'Stablecoin'
 
@@ -227,22 +273,22 @@ const STATE_VALUES_CHANGED_AT: Record<number, Record<StateBox, VisibilityItem[]>
   },
   4: { CCB: [], Lending: [], Stablecoin: [] },
   5: {
-    CCB: ['ccbState:holder:FIDC', 'ccbState:pledged'],
+    CCB: ['ccbState:holder:FIDC', 'ccbState:onHold'],
     Lending: ['lendingState:loan'],
     Stablecoin: ['stablecoinState:row:FIDC', 'stablecoinState:row:Lender'],
   },
   6: { CCB: [], Lending: [], Stablecoin: [] },
   7: {
-    CCB: ['ccbState:holder:FIDC', 'ccbState:pledged'],
+    CCB: ['ccbState:holder:FIDC', 'ccbState:onHold'],
     Lending: ['lendingState:loan'],
     Stablecoin: ['stablecoinState:row:FIDC', 'stablecoinState:row:Lender'],
   },
   8: { CCB: [], Lending: [], Stablecoin: [] },
-  9: { CCB: [], Lending: [], Stablecoin: ['stablecoinState:row:Debtor', 'stablecoinState:heldForBearer'] },
+  9: { CCB: [], Lending: [], Stablecoin: ['stablecoinState:row:Debtor'] },
   10: {
     CCB: ['ccbState:holder:FIDC'],
     Lending: [],
-    Stablecoin: ['stablecoinState:row:FIDC', 'stablecoinState:heldForBearer', 'stablecoinState:nullifiers'],
+    Stablecoin: ['stablecoinState:row:FIDC', 'stablecoinState:nullifiers'],
   },
 }
 
@@ -326,6 +372,10 @@ describe('every item agrees with canSee, at every step of a full run', () => {
       }
       expect(baselineBoxesByN[n].length, `n=${n} the baseline highlights boxes`).toBeGreaterThan(0)
       for (const s of [...PARTY_SLOTS, ...CCB_SLOTS, ...LENDING_SLOTS, ...STABLECOIN_SLOTS]) {
+        if (SLOTS_ON_SCREEN_IN_PHASE_2_ONLY.has(s.slot) && !isLendingPhaseAt(n)) {
+          expect(baselineByN[n], `n=${n} the baseline has no ${s.slot} outside Phase 2`).not.toHaveProperty(s.slot)
+          continue
+        }
         expect(baselineByN[n], `n=${n} the baseline shows ${s.slot}`).toHaveProperty(s.slot)
         expect(baselineByN[n][s.slot], `n=${n} the baseline shows ${s.slot} in full`).not.toBe('encrypted')
       }
@@ -342,17 +392,18 @@ describe('every item agrees with canSee, at every step of a full run', () => {
       9: ['Stablecoin'],
       10: ['CCB', 'Stablecoin'],
     })
-    expect(baselineByN[5][FIDC_PARTY_BOX_CCB_SLOT]).toBe(WORD_PLEDGED)
-    expect(baselineByN[6][FIDC_PARTY_BOX_CCB_SLOT]).toBe(WORD_PLEDGED)
-    expect(baselineByN[5]['ccb:pledged']).toBe('▲ FIDC to Lender')
-    expect(baselineByN[6]['ccb:pledged']).toBe('FIDC to Lender')
-    expect(baselineByN[7]['ccb:pledged']).toBe('▼ —')
+    expect(baselineByN[5][FIDC_PARTY_BOX_CCB_SLOT]).toBe(WORD_ON_HOLD)
+    expect(baselineByN[6][FIDC_PARTY_BOX_CCB_SLOT]).toBe(WORD_ON_HOLD)
+    expect(baselineByN[5]['ccb:onHold']).toBe('▲ FIDC, for Lending')
+    expect(baselineByN[6]['ccb:onHold']).toBe('FIDC, for Lending')
+    expect(baselineByN[7]['ccb:onHold']).toBe('▼ —')
     const loanAt = (n: number) => [baselineByN[n]['lending:loan'], baselineByN[n]['lending:principal'], baselineByN[n]['lending:fee'], baselineByN[n]['lending:owed']]
     expect(loanAt(4)).toEqual(['—', '—', '—', '—'])
     expect(loanAt(5)).toEqual(['▲ Lender to FIDC', '▲ R$ 8,800', '▲ R$ 88', '▲ R$ 8,888'])
     expect(loanAt(6)).toEqual(['Lender to FIDC', 'R$ 8,800', 'R$ 88', 'R$ 8,888'])
     expect(loanAt(7)).toEqual(['▼ —', '▼ —', '▼ —', '▼ —'])
-    expect(loanAt(8)).toEqual(['—', '—', '—', '—'])
+    expect(loanAt(3)).toEqual([undefined, undefined, undefined, undefined])
+    expect(loanAt(8)).toEqual([undefined, undefined, undefined, undefined])
     expect(baselineByN[5]['stablecoin:Lender:pending']).toBe('R$ 31,200 ▼ −8,800')
     expect(baselineByN[7]['stablecoin:Lender:balance']).toBe('R$ 8,888 ▲ +8,888')
 
@@ -364,13 +415,15 @@ describe('every item agrees with canSee, at every step of a full run', () => {
         const laneEl = lane()
         const current = snapshotSlots(laneEl)
         const where = `n=${n} selection=${selection.join('+')}`
+        if (!isLendingPhaseAt(n)) expectNoLenderBoxAndNoLendingStateBox(laneEl, where)
+        expectNoHeldForBearerRow(laneEl, where)
         for (const s of ALL_SLOTS) {
           if (!(s.slot in baselineByN[n])) {
             expect(current, `${where} slot=${s.slot} is not on screen in the baseline either`).not.toHaveProperty(s.slot)
             continue
           }
-          const holdsTheWordPledged = s.slot === FIDC_PARTY_BOX_CCB_SLOT && baselineByN[n][s.slot] === WORD_PLEDGED
-          const visible = canSee(selection, holdsTheWordPledged ? 'ccbState:pledged' : s.item)
+          const holdsTheWordOnHold = s.slot === FIDC_PARTY_BOX_CCB_SLOT && baselineByN[n][s.slot] === WORD_ON_HOLD
+          const visible = canSee(selection, holdsTheWordOnHold ? 'ccbState:onHold' : s.item)
           if (visible) {
             expect(current[s.slot], `${where} slot=${s.slot} should show its real value`).toBe(baselineByN[n][s.slot])
           } else if (s.whenHidden === 'absent') {
@@ -416,6 +469,10 @@ describe('Outsider sees nothing, the parties with the three authorities see ever
       'pledge',
       'redeem',
       'FIDC to Lender',
+      'CCB.hold',
+      'hold ·',
+      'on hold',
+      'FIDC, for Lending',
       'make_repayment',
       'settle_maturity',
       'burn_private',
@@ -459,21 +516,21 @@ describe('Outsider sees nothing, the parties with the three authorities see ever
         'approved',
         'minted',
         '0x7f2c91',
-        'pledge · CCB locked',
+        'hold · CCB on hold',
         'draw_down · R$ 8,800 · Lender’s commitment to FIDC',
-        'FIDC to Lender',
-        'pledged',
+        'FIDC, for Lending',
+        'on hold',
         'On-chain · Nested in pledge',
-        'CCB.pledge · Stablecoin.draw_down',
+        'CCB.hold · Stablecoin.draw_down',
       ],
       7: [
         'approved',
         'minted',
         '0x7f2c91',
         'money transfer · R$ 8,888 · FIDC to Lender',
-        'release_pledge · CCB to FIDC',
+        'redeem · CCB to FIDC',
         'On-chain · Nested in redeem',
-        'Stablecoin.transfer_private_to_private · CCB.release_pledge',
+        'Stablecoin.transfer_private_to_private · CCB.redeem',
       ],
       10: ['approved', 'minted', 'claimed', '0x7f2c91', 'burn_private', 'release_repayment'],
     }
@@ -485,6 +542,7 @@ describe('Outsider sees nothing, the parties with the three authorities see ever
       for (const needle of READABLE_AT[n]) {
         expect(text, `n=${n} must contain "${needle}"`).toContain(needle)
       }
+      if (n === 5) expect(valueText('[data-box="FIDC"] [data-line-value="CCB"]'), 'n=5 the word in the FIDC party box').toBe(WORD_ON_HOLD)
       expect(text).toMatch(/R\$\s*[\d,]/)
       expect(text, `n=${n}`).not.toContain('encrypted')
     }
@@ -514,24 +572,21 @@ describe('Debtor selected hides exactly the items Debtor cannot see', () => {
     expect(normalize(laneEl.querySelector('[data-ccb-value="Debtor"]')!.textContent ?? '')).not.toBe('encrypted')
   })
 
-  it('masks the Lender party box, the Lender CCB holder row, the "Pledged" row and the Lender Stablecoin row, at every step of a full run', async () => {
+  it('masks the Lender party box, the Lender CCB holder row, the "On hold" row and the Lender Stablecoin row, at every step of a full run', async () => {
     const user = userEvent.setup()
     render(<App initialViewers={['Debtor']} />)
     for (const n of ALL_N) {
       if (n > 1) await advance(user)
       expect(nowBar().textContent).toContain(`Step ${n} / 10`)
+      if (!isLendingPhaseAt(n)) expectNoLenderBoxAndNoLendingStateBox(lane(), `n=${n}`)
       for (const selector of [
-        '[data-box="Lender"] [data-line-value="BRLx note"]',
-        '[data-box="Lender"] [data-line-value="CCB"]',
-        '[data-ccb-value="Lender"]',
-        '[data-ccb-value="pledged"]',
-        '[data-stablecoin-cell="Lender:balance"]',
-        '[data-stablecoin-cell="Lender:pending"]',
+        ...(isLendingPhaseAt(n) ? [...LENDER_PARTY_BOX_LINES, ...LENDER_CELLS_OF_THE_STATE_PANELS] : []),
+        '[data-ccb-value="onHold"]',
       ]) {
         expect(valueText(selector), `n=${n} ${selector}`).toBe('encrypted')
       }
       expect(valueText('[data-box="Debtor"] [data-line-value="BRLx note"]'), `n=${n} the Debtor's own line`).not.toBe('encrypted')
-      expect(valueText('[data-stablecoin-cell="heldForBearer:balance"]'), `n=${n} Held for bearer`).not.toBe('encrypted')
+      expectNoHeldForBearerRow(lane(), `n=${n}`)
     }
   })
 
@@ -643,39 +698,37 @@ describe('the two privacy properties of HANDOFF.md section 8', () => {
     ['the SCD', ['SCD']],
     ['the Debtor and the SCD together', ['Debtor', 'SCD']],
   ])(
-    '%s never sees that the CCB was pledged: none of h1 to h6, no "Pledged" row, no Lender row, no "pledged" word and no mark, at every step of a full run, and no highlight of a box at steps 4 to 7',
+    '%s never sees that the CCB was pledged: none of h1 to h6, no "On hold" row, no Lender row, no "on hold" word and no mark, at every step of a full run, and no highlight of a box at steps 4 to 7',
     async (_name, selection) => {
       const user = userEvent.setup()
       render(<App initialViewers={selection} />)
       const laneTextAtN: Record<number, string> = {}
+      const laneTextWithoutTheBoxesOfPhase2AtN: Record<number, string> = {}
       for (const n of ALL_N) {
         if (n > 1) await advance(user)
         expect(nowBar().textContent).toContain(`Step ${n} / 10`)
         const laneEl = lane()
         const where = `n=${n} selection=${selection.join('+')}`
+        if (!isLendingPhaseAt(n)) expectNoLenderBoxAndNoLendingStateBox(laneEl, where)
         for (const key of PLEDGE_ARROW_KEYS) {
           expect(arrowState(laneEl, key), `${where} ${key} is not lit`).not.toBe('lit')
           expect(laneEl.querySelector(`[data-arrow-label="${key}"]`), `${where} ${key} has no label`).toBeNull()
           expect(laneEl.querySelector(`[data-arrow-text="${key}"]`), `${where} ${key} has no text`).toBeNull()
         }
         for (const selector of [
-          '[data-ccb-value="pledged"]',
-          '[data-ccb-value="Lender"]',
+          '[data-ccb-value="onHold"]',
           '[data-ccb-value="FIDC"]',
           '[data-box="FIDC"] [data-line-value="CCB"]',
           '[data-box="FIDC"] [data-line-value="BRLx note"]',
-          '[data-box="Lender"] [data-line-value="BRLx note"]',
-          '[data-box="Lender"] [data-line-value="CCB"]',
+          ...(isLendingPhaseAt(n) ? [...LENDER_PARTY_BOX_LINES, ...LENDER_CELLS_OF_THE_STATE_PANELS] : []),
           '[data-stablecoin-cell="FIDC:balance"]',
-          '[data-stablecoin-cell="Lender:balance"]',
-          '[data-stablecoin-cell="Lender:pending"]',
         ]) {
           expect(valueText(selector), `${where} ${selector}`).toBe('encrypted')
           expect(laneEl.querySelector(selector)!.getAttribute('data-change'), `${where} ${selector} carries no mark`).toBeNull()
           expect(laneEl.querySelector(selector)!.querySelector('[data-change-line]'), `${where} ${selector} has no change-line`).toBeNull()
         }
         const text = normalize(laneEl.textContent ?? '') + ' ' + onchainBlockText()
-        for (const needle of ['pledge', 'redeem', 'FIDC to Lender', 'R$ 8,800', 'R$ 8,888', '9,800', '31,200', '40,000', 'Lending.', 'pledger']) {
+        for (const needle of ['pledge', 'redeem', 'FIDC to Lender', 'CCB.hold', 'hold ·', 'on hold', 'FIDC, for Lending', 'R$ 8,800', 'R$ 8,888', '9,800', '31,200', '40,000', 'Lending.', 'pledger']) {
           expect(text, `${where} must not contain "${needle}"`).not.toContain(needle)
         }
         if (n >= 4 && n <= 7) {
@@ -684,9 +737,18 @@ describe('the two privacy properties of HANDOFF.md section 8', () => {
           expect(laneEl.querySelector('[data-highlight="true"]'), `${where} nothing in the lane is highlighted`).toBeNull()
         }
         laneTextAtN[n] = normalize(laneEl.textContent ?? '')
+        laneTextWithoutTheBoxesOfPhase2AtN[n] = laneTextWithoutTheBoxesOfPhase2(laneEl)
       }
-      for (const n of selection.includes('Debtor') ? [4, 5, 6, 7] : [4, 5, 6, 7, 8, 9, 10]) {
+      for (const n of [4, 5, 6, 7]) {
         expect(laneTextAtN[n], `the lane reads the same at n=${n} as before the pledge`).toBe(laneTextAtN[4])
+      }
+      expect(laneTextAtN[4], 'the Lender box and the Lending state box are on screen in Phase 2').not.toBe(
+        laneTextWithoutTheBoxesOfPhase2AtN[4],
+      )
+      for (const n of selection.includes('Debtor') ? [] : [8, 9, 10]) {
+        expect(laneTextAtN[n], `outside the two boxes of Phase 2, the lane reads the same at n=${n} as before the pledge`).toBe(
+          laneTextWithoutTheBoxesOfPhase2AtN[4],
+        )
       }
     },
   )
@@ -699,14 +761,18 @@ describe('the two privacy properties of HANDOFF.md section 8', () => {
       expect(valueText('[data-ccb-value="SCD"]'), `n=${n} the SCD's own holder row`).toBe('—')
       expect(valueText('[data-ccb-value="FIDC"]'), `n=${n} the FIDC holder row`).toBe('encrypted')
       expect(valueText('[data-ccb-value="Debtor"]'), `n=${n} the Debtor holder row`).toBe('encrypted')
-      expect(valueText('[data-ccb-value="Lender"]'), `n=${n} the Lender holder row`).toBe('encrypted')
+      if (isLendingPhaseAt(n)) {
+        expect(valueText('[data-ccb-value="Lender"]'), `n=${n} the Lender holder row`).toBe('encrypted')
+      } else {
+        expectNoLenderBoxAndNoLendingStateBox(lane(), `n=${n}`)
+      }
       expect(valueText('[data-box="FIDC"] [data-line-value="CCB"]'), `n=${n} the FIDC party box CCB line`).toBe('encrypted')
     }
   })
 })
 
-describe('the Lender sees the pledge through its Pledge Note, and never the two Lending calls of the FIDC', () => {
-  it('sees h2, h3, h5 and h6 with their labels, the "Pledged" row and its own rows, and neither h1 nor h4', async () => {
+describe('the Lender sees the pledge through its Hold Note, and never the two Lending calls of the FIDC', () => {
+  it('sees h2, h3, h5 and h6 with their labels, the "On hold" row and its own rows, and neither h1 nor h4', async () => {
     const user = userEvent.setup()
     render(<App initialViewers={['Lender']} />)
     await advanceTo(user, 4)
@@ -714,7 +780,7 @@ describe('the Lender sees the pledge through its Pledge Note, and never the two 
     expect(lane().querySelector('[data-arrow-label] button')).toBeNull()
     expect(highlightedBoxes(lane())).toEqual([])
     expect(onchainCallSpanText()).toBe(NO_CALL_VISIBLE)
-    expect(valueText('[data-ccb-value="pledged"]')).toBe('—')
+    expect(valueText('[data-ccb-value="onHold"]')).toBe('—')
     expect(valueText('[data-stablecoin-cell="Lender:pending"]')).toBe('R$ 40,000')
     expect(valueText('[data-stablecoin-cell="Lender:balance"]')).toBe('R$ 0')
     expect(valueText('[data-lending-value="loan"]')).toBe('—')
@@ -729,11 +795,11 @@ describe('the Lender sees the pledge through its Pledge Note, and never the two 
     expect(valueText('[data-lending-value="owed"]')).toBe('▲ R$ 8,888')
     expect(arrowState(lane(), 'h2')).toBe('lit')
     expect(arrowState(lane(), 'h3')).toBe('lit')
-    expect(valueText('[data-arrow-text="h2"]')).toBe('pledge · CCB locked')
+    expect(valueText('[data-arrow-text="h2"]')).toBe('hold · CCB on hold')
     expect(valueText('[data-arrow-text="h3"]')).toBe('draw_down · R$ 8,800 · Lender’s commitment to FIDC')
     expectArrowNotShown(lane(), 'h1')
     expect([...highlightedBoxes(lane())].sort()).toEqual(['CCB contract', 'Lending contract', 'Stablecoin contract'])
-    expect(valueText('[data-ccb-value="pledged"]')).toBe('▲ FIDC to Lender')
+    expect(valueText('[data-ccb-value="onHold"]')).toBe('▲ FIDC, for Lending')
     expect(valueText('[data-ccb-value="Lender"]')).toBe('—')
     expect(valueText('[data-ccb-value="tokenId"]')).toBe('0x7f2c91…4a38bd')
     expect(valueText('[data-ccb-value="nullifiers"]')).toBe('approved, minted')
@@ -743,7 +809,7 @@ describe('the Lender sees the pledge through its Pledge Note, and never the two 
     expect(valueText('[data-box="Lender"] [data-line-value="BRLx note"]')).toBe('R$ 0')
     expect(valueText('[data-box="Lender"] [data-line-value="CCB"]')).toBe('—')
     expect(valueText('[data-box="FIDC"] [data-line-value="BRLx note"]')).toBe('encrypted')
-    expect(onchainCallSpanText()).toBe('CCB.pledge · Stablecoin.draw_down')
+    expect(onchainCallSpanText()).toBe('CCB.hold · Stablecoin.draw_down')
     expect(onchainHeading().textContent).toBe('On-chain')
 
     await advance(user)
@@ -755,7 +821,7 @@ describe('the Lender sees the pledge through its Pledge Note, and never the two 
     expect(onchainCallSpanText()).toBe(NO_CALL_VISIBLE)
     expect(onchainHeading().textContent).toBe('On-chain')
     expect(onchainBlockText()).not.toContain('pledger')
-    expect(valueText('[data-ccb-value="pledged"]')).toBe('FIDC to Lender')
+    expect(valueText('[data-ccb-value="onHold"]')).toBe('FIDC, for Lending')
     expect(highlightedStateBoxes(lane())).toEqual([])
     expect(valueText('[data-lending-value="principal"]')).toBe('R$ 8,800')
     expect(valueText('[data-lending-value="fee"]')).toBe('R$ 88')
@@ -769,20 +835,20 @@ describe('the Lender sees the pledge through its Pledge Note, and never the two 
     expect(arrowState(lane(), 'h5')).toBe('lit')
     expect(arrowState(lane(), 'h6')).toBe('lit')
     expect(valueText('[data-arrow-text="h5"]')).toBe('money transfer · R$ 8,888 · FIDC to Lender')
-    expect(valueText('[data-arrow-text="h6"]')).toBe('release_pledge · CCB to FIDC')
+    expect(valueText('[data-arrow-text="h6"]')).toBe('redeem · CCB to FIDC')
     expectArrowNotShown(lane(), 'h4')
     expect([...highlightedBoxes(lane())].sort()).toEqual(['CCB contract', 'Lending contract', 'Stablecoin contract'])
-    expect(valueText('[data-ccb-value="pledged"]')).toBe('▼ —')
+    expect(valueText('[data-ccb-value="onHold"]')).toBe('▼ —')
     expect(valueText('[data-ccb-value="FIDC"]')).toBe('encrypted')
     expect(valueText('[data-stablecoin-cell="Lender:balance"]')).toBe('R$ 8,888 ▲ +8,888')
     expect(valueText('[data-stablecoin-cell="Lender:pending"]')).toBe('R$ 31,200')
     expect(valueText('[data-box="Lender"] [data-line-value="BRLx note"]')).toBe('R$ 8,888')
     expect(valueText('[data-box="FIDC"] [data-line-value="CCB"]')).toBe('encrypted')
-    expect(onchainCallSpanText()).toBe('Stablecoin.transfer_private_to_private · CCB.release_pledge')
+    expect(onchainCallSpanText()).toBe('Stablecoin.transfer_private_to_private · CCB.redeem')
     expect(onchainHeading().textContent).toBe('On-chain')
   })
 
-  it('sees none of the arrows of Phase 1 and Phase 3, and neither "Held for bearer" nor the Stablecoin nullifiers', async () => {
+  it('sees none of the arrows of Phase 1 and Phase 3, and not the Stablecoin nullifiers', async () => {
     const user = userEvent.setup()
     render(<App initialViewers={['Lender']} />)
     for (const n of ALL_N) {
@@ -794,7 +860,7 @@ describe('the Lender sees the pledge through its Pledge Note, and never the two 
       expect(highlightedBoxes(lane()), where).toEqual([])
       expect(onchainCallSpanText(), where).toBe(NO_CALL_VISIBLE)
       expect(onchainHeading().textContent, where).toBe('On-chain')
-      expect(valueText('[data-stablecoin-cell="heldForBearer:balance"]'), where).toBe('encrypted')
+      expectNoHeldForBearerRow(lane(), where)
       expect(valueText('[data-stablecoin-cell="nullifiers:value"]'), where).toBe('encrypted')
       expect(valueText('[data-stablecoin-cell="Debtor:balance"]'), where).toBe('encrypted')
       expect(valueText('[data-stablecoin-cell="SCD:balance"]'), where).toBe('encrypted')
@@ -837,9 +903,9 @@ describe('a state box is highlighted only for a viewer that sees a value of that
 
   const HIGHLIGHTED_STATE_BOXES: [Viewer, string[][]][] = [
     ['Outsider', [NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE]],
-    ['Debtor', [NONE, CCB, BOTH, NONE, NONE, NONE, NONE, NONE, STABLECOIN, STABLECOIN]],
+    ['Debtor', [NONE, CCB, BOTH, NONE, NONE, NONE, NONE, NONE, STABLECOIN, NONE]],
     ['SCD', [NONE, CCB, BOTH, NONE, NONE, NONE, NONE, NONE, NONE, NONE]],
-    ['FIDC', [NONE, CCB, BOTH, NONE, ALL, NONE, ALL, NONE, STABLECOIN, BOTH]],
+    ['FIDC', [NONE, CCB, BOTH, NONE, ALL, NONE, ALL, NONE, NONE, BOTH]],
     ['Lender', [NONE, CCB, CCB, NONE, ALL, NONE, ALL, NONE, NONE, NONE]],
     ['CCB Authority', [NONE, CCB, CCB, NONE, CCB, NONE, CCB, NONE, NONE, CCB]],
     ['Stablecoin Authority', [NONE, NONE, STABLECOIN, NONE, STABLECOIN, NONE, STABLECOIN, NONE, STABLECOIN, STABLECOIN]],
@@ -865,7 +931,7 @@ describe('a state box is highlighted only for a viewer that sees a value of that
     expect(valueText('[data-lending-value="principal"]')).toBe('▲ R$ 8,800')
     expect(valueText('[data-lending-value="fee"]')).toBe('▲ R$ 88')
     expect(valueText('[data-lending-value="owed"]')).toBe('▲ R$ 8,888')
-    expect(valueText('[data-ccb-value="pledged"]')).toBe('encrypted')
+    expect(valueText('[data-ccb-value="onHold"]')).toBe('encrypted')
     expect(valueText('[data-ccb-value="tokenId"]')).toBe('encrypted')
     expect(valueText('[data-stablecoin-cell="Lender:pending"]')).toBe('encrypted')
     expect(valueText('[data-stablecoin-cell="FIDC:balance"]')).toBe('encrypted')
@@ -881,7 +947,7 @@ describe('a state box is highlighted only for a viewer that sees a value of that
     for (const row of ['loan', 'principal', 'fee', 'owed']) {
       expect(valueText(`[data-lending-value="${row}"]`), row).toBe('encrypted')
     }
-    expect(valueText('[data-ccb-value="pledged"]')).toBe('▲ FIDC to Lender')
+    expect(valueText('[data-ccb-value="onHold"]')).toBe('▲ FIDC, for Lending')
   })
 
   it('the parties with the three authorities: the CCB state box at steps 2, 3, 5, 7 and 10, the Lending state box at steps 5 and 7, the Stablecoin state box at steps 3, 5, 7, 9 and 10', async () => {
@@ -911,7 +977,7 @@ describe('a state box is highlighted only for a viewer that sees a value of that
     }
   })
 
-  it('the Lender gets no Stablecoin highlight at step 3, the SCD gets none at steps 9 and 10, and the Debtor gets the Stablecoin box there and no CCB box at step 10', async () => {
+  it('the Lender gets no Stablecoin highlight at step 3, the SCD gets none at steps 9 and 10, and the Debtor gets the Stablecoin box at step 9 only and no CCB box at step 10', async () => {
     const atSteps = async (selection: readonly Viewer[], steps: number[]) => {
       const user = userEvent.setup()
       render(<App initialViewers={selection} />)
@@ -925,7 +991,8 @@ describe('a state box is highlighted only for a viewer that sees a value of that
     }
     expect(await atSteps(['Lender'], [3])).toEqual({ 3: ['CCB'] })
     expect(await atSteps(['SCD'], [9, 10])).toEqual({ 9: [], 10: [] })
-    expect(await atSteps(['Debtor'], [9, 10])).toEqual({ 9: ['Stablecoin'], 10: ['Stablecoin'] })
+    expect(await atSteps(['Debtor'], [9, 10])).toEqual({ 9: ['Stablecoin'], 10: [] })
+    expect(await atSteps(['FIDC'], [9, 10])).toEqual({ 9: [], 10: ['CCB', 'Stablecoin'] })
   })
 
   it('a highlighted state box of a viewer that sees one changed value still masks the changed values it cannot see', async () => {
@@ -933,7 +1000,7 @@ describe('a state box is highlighted only for a viewer that sees a value of that
     render(<App initialViewers={['Lender']} />)
     await advanceTo(user, 5)
     expect(highlightedStateBoxes(lane())).toEqual(ALL)
-    expect(valueText('[data-ccb-value="pledged"]')).toBe('▲ FIDC to Lender')
+    expect(valueText('[data-ccb-value="onHold"]')).toBe('▲ FIDC, for Lending')
     expect(valueText('[data-ccb-value="FIDC"]')).toBe('encrypted')
     expect(lane().querySelector('[data-ccb-value="FIDC"]')!.getAttribute('data-change')).toBeNull()
     expect(valueText('[data-stablecoin-cell="Lender:pending"]')).toBe('R$ 31,200 ▼ −8,800')
@@ -942,26 +1009,26 @@ describe('a state box is highlighted only for a viewer that sees a value of that
   })
 })
 
-describe('the word "pledged" in the FIDC party box is readable by the FIDC, the Lender and the CCB Authority (HANDOFF.md section 8)', () => {
-  it.each(SINGLE_VIEWERS.map((viewer) => [viewer, canSee([viewer], 'ccbState:pledged')] as const))(
-    'while the CCB is pledged (steps 5 and 6), %s reads the word "pledged" there: %s',
+describe('the word "on hold" in the FIDC party box is readable by the FIDC, the Lender and the CCB Authority (HANDOFF.md section 8)', () => {
+  it.each(SINGLE_VIEWERS.map((viewer) => [viewer, canSee([viewer], 'ccbState:onHold')] as const))(
+    'while the CCB is pledged (steps 5 and 6), %s reads the word "on hold" there: %s',
     async (viewer, visible) => {
       expect(visible).toBe(['FIDC', 'Lender', 'CCB Authority'].includes(viewer))
       const user = userEvent.setup()
       render(<App initialViewers={[viewer]} />)
       await advanceTo(user, 4)
-      expect(valueText('[data-box="FIDC"] [data-line-value="CCB"]'), 'n=4, before the pledge').not.toBe(WORD_PLEDGED)
+      expect(valueText('[data-box="FIDC"] [data-line-value="CCB"]'), 'n=4, before the pledge').not.toBe(WORD_ON_HOLD)
       for (const n of [5, 6]) {
         await advance(user)
         expect(nowBar().textContent).toContain(`Step ${n} / 10`)
-        expect(valueText('[data-box="FIDC"] [data-line-value="CCB"]'), `n=${n} viewer=${viewer}`).toBe(visible ? WORD_PLEDGED : 'encrypted')
+        expect(valueText('[data-box="FIDC"] [data-line-value="CCB"]'), `n=${n} viewer=${viewer}`).toBe(visible ? WORD_ON_HOLD : 'encrypted')
       }
       await advance(user)
-      expect(valueText('[data-box="FIDC"] [data-line-value="CCB"]'), 'n=7, after the release').not.toBe(WORD_PLEDGED)
+      expect(valueText('[data-box="FIDC"] [data-line-value="CCB"]'), 'n=7, after the redeem').not.toBe(WORD_ON_HOLD)
     },
   )
 
-  it('each selection reads "pledged" there if it holds the FIDC, the Lender or the CCB Authority, and "encrypted" if it holds none of them', async () => {
+  it('each selection reads "on hold" there if it holds the FIDC, the Lender or the CCB Authority, and "encrypted" if it holds none of them', async () => {
     const READERS: readonly Viewer[] = ['FIDC', 'Lender', 'CCB Authority']
     const readsTheWord = SELECTIONS.filter((selection) => selection.some((viewer) => READERS.includes(viewer)))
     expect(readsTheWord.length).toBeGreaterThan(0)
@@ -971,7 +1038,7 @@ describe('the word "pledged" in the FIDC party box is readable by the FIDC, the 
       const user = userEvent.setup()
       render(<App initialViewers={selection} />)
       await advanceTo(user, 5)
-      const expected = readsTheWord.includes(selection) ? WORD_PLEDGED : 'encrypted'
+      const expected = readsTheWord.includes(selection) ? WORD_ON_HOLD : 'encrypted'
       expect(valueText('[data-box="FIDC"] [data-line-value="CCB"]'), `n=5 selection=${selection.join('+')}`).toBe(expected)
       await advance(user)
       expect(valueText('[data-box="FIDC"] [data-line-value="CCB"]'), `n=6 selection=${selection.join('+')}`).toBe(expected)
@@ -979,15 +1046,15 @@ describe('the word "pledged" in the FIDC party box is readable by the FIDC, the 
     }
   }, 60000)
 
-  it('with the parties and the three authorities selected, it reads "pledged" at steps 5 and 6, and the token_id before and after', async () => {
+  it('with the parties and the three authorities selected, it reads "on hold" at steps 5 and 6, and the token_id before and after', async () => {
     const user = userEvent.setup()
     render(<App />)
     await advanceTo(user, 4)
     expect(valueText('[data-box="FIDC"] [data-line-value="CCB"]')).toBe('0x7f2c91…4a38bd')
     await advance(user)
-    expect(valueText('[data-box="FIDC"] [data-line-value="CCB"]')).toBe(WORD_PLEDGED)
+    expect(valueText('[data-box="FIDC"] [data-line-value="CCB"]')).toBe(WORD_ON_HOLD)
     await advance(user)
-    expect(valueText('[data-box="FIDC"] [data-line-value="CCB"]')).toBe(WORD_PLEDGED)
+    expect(valueText('[data-box="FIDC"] [data-line-value="CCB"]')).toBe(WORD_ON_HOLD)
     await advance(user)
     expect(valueText('[data-box="FIDC"] [data-line-value="CCB"]')).toBe('0x7f2c91…4a38bd')
   })
@@ -1080,7 +1147,7 @@ describe('an arrow the viewer cannot see carries no step button, and the bar\'s 
     expect(nowBar().textContent).toContain('Step 5 / 10')
     expect(lane().querySelector('[data-arrow-label="h1"]')).toBeNull()
     expect(lane().querySelector('[data-arrow-label] button')).toBeNull()
-    expect(onchainCallSpanText()).toBe('CCB.pledge · Stablecoin.draw_down')
+    expect(onchainCallSpanText()).toBe('CCB.hold · Stablecoin.draw_down')
 
     await advance(user)
     expect(nowBar().textContent).toContain('Step 6 / 10')
@@ -1095,7 +1162,7 @@ describe('an arrow the viewer cannot see carries no step button, and the bar\'s 
     await closeProveModal(user)
     expect(nowBar().textContent).toContain('Step 7 / 10')
     expect(lane().querySelector('[data-arrow-label="h4"]')).toBeNull()
-    expect(onchainCallSpanText()).toBe('Stablecoin.transfer_private_to_private · CCB.release_pledge')
+    expect(onchainCallSpanText()).toBe('Stablecoin.transfer_private_to_private · CCB.redeem')
   })
 
   it('n=1: Debtor, who can see f1, keeps the step button on the f1 arrow, and clicking it advances', async () => {
@@ -1399,11 +1466,11 @@ describe('the Now bar on-chain block', () => {
   })
 
   it.each<[string, readonly Viewer[], string]>([
-    ['FIDC (sees both)', ['FIDC'], 'CCB.pledge · Stablecoin.draw_down'],
-    ['Lender (sees both)', ['Lender'], 'CCB.pledge · Stablecoin.draw_down'],
-    ['CCB Authority (sees h2)', ['CCB Authority'], 'CCB.pledge'],
+    ['FIDC (sees both)', ['FIDC'], 'CCB.hold · Stablecoin.draw_down'],
+    ['Lender (sees both)', ['Lender'], 'CCB.hold · Stablecoin.draw_down'],
+    ['CCB Authority (sees h2)', ['CCB Authority'], 'CCB.hold'],
     ['Stablecoin Authority (sees h3)', ['Stablecoin Authority'], 'Stablecoin.draw_down'],
-    ['the CCB and Stablecoin Authorities (see both)', ['CCB Authority', 'Stablecoin Authority'], 'CCB.pledge · Stablecoin.draw_down'],
+    ['the CCB and Stablecoin Authorities (see both)', ['CCB Authority', 'Stablecoin Authority'], 'CCB.hold · Stablecoin.draw_down'],
     ['Debtor (sees none)', ['Debtor'], NO_CALL_VISIBLE],
     ['SCD (sees none)', ['SCD'], NO_CALL_VISIBLE],
     ['Debtor and SCD (see none)', ['Debtor', 'SCD'], NO_CALL_VISIBLE],
@@ -1418,11 +1485,11 @@ describe('the Now bar on-chain block', () => {
   })
 
   it.each<[string, readonly Viewer[], string]>([
-    ['FIDC (sees both)', ['FIDC'], 'Stablecoin.transfer_private_to_private · CCB.release_pledge'],
-    ['Lender (sees both)', ['Lender'], 'Stablecoin.transfer_private_to_private · CCB.release_pledge'],
-    ['CCB Authority (sees h6)', ['CCB Authority'], 'CCB.release_pledge'],
+    ['FIDC (sees both)', ['FIDC'], 'Stablecoin.transfer_private_to_private · CCB.redeem'],
+    ['Lender (sees both)', ['Lender'], 'Stablecoin.transfer_private_to_private · CCB.redeem'],
+    ['CCB Authority (sees h6)', ['CCB Authority'], 'CCB.redeem'],
     ['Stablecoin Authority (sees h5)', ['Stablecoin Authority'], 'Stablecoin.transfer_private_to_private'],
-    ['the CCB and Stablecoin Authorities (see both)', ['CCB Authority', 'Stablecoin Authority'], 'Stablecoin.transfer_private_to_private · CCB.release_pledge'],
+    ['the CCB and Stablecoin Authorities (see both)', ['CCB Authority', 'Stablecoin Authority'], 'Stablecoin.transfer_private_to_private · CCB.redeem'],
     ['Debtor (sees none)', ['Debtor'], NO_CALL_VISIBLE],
     ['SCD (sees none)', ['SCD'], NO_CALL_VISIBLE],
     ['Debtor and SCD (see none)', ['Debtor', 'SCD'], NO_CALL_VISIBLE],
@@ -1519,14 +1586,14 @@ describe('masking and hidden arrows survive Back and Start again, and never chan
     await user.click(viewerButton('Outsider'))
     await user.click(viewerButton('Debtor'))
     await advanceTo(user, 7)
-    expect(valueText('[data-ccb-value="pledged"]')).toBe('encrypted')
+    expect(valueText('[data-ccb-value="onHold"]')).toBe('encrypted')
     expect(onchainCallSpanText()).toBe(NO_CALL_VISIBLE)
 
     await user.click(back())
     expect(nowBar().textContent).toContain('Step 6 / 10')
     expectArrowNotShown(lane(), 'h4')
     expect(onchainCallSpanText()).toBe(NO_CALL_VISIBLE)
-    expect(valueText('[data-ccb-value="pledged"]')).toBe('encrypted')
+    expect(valueText('[data-ccb-value="onHold"]')).toBe('encrypted')
     expect(valueText('[data-box="FIDC"] [data-line-value="CCB"]')).toBe('encrypted')
 
     await user.click(back())
@@ -1534,8 +1601,8 @@ describe('masking and hidden arrows survive Back and Start again, and never chan
     expectArrowNotShown(lane(), 'h2')
     expectArrowNotShown(lane(), 'h3')
     expect(onchainCallSpanText()).toBe(NO_CALL_VISIBLE)
-    expect(valueText('[data-ccb-value="pledged"]')).toBe('encrypted')
-    expect(lane().querySelector('[data-ccb-value="pledged"]')!.getAttribute('data-change')).toBeNull()
+    expect(valueText('[data-ccb-value="onHold"]')).toBe('encrypted')
+    expect(lane().querySelector('[data-ccb-value="onHold"]')!.getAttribute('data-change')).toBeNull()
     expect(valueText('[data-stablecoin-cell="Lender:pending"]')).toBe('encrypted')
     expect(viewerButton('Debtor').getAttribute('aria-pressed')).toBe('true')
 
@@ -1545,24 +1612,29 @@ describe('masking and hidden arrows survive Back and Start again, and never chan
     expect(viewerButton('Debtor').getAttribute('aria-pressed')).toBe('false')
     expect(arrowState(lane(), 'h2')).toBe('lit')
     expect(arrowState(lane(), 'h3')).toBe('lit')
-    expect(valueText('[data-ccb-value="pledged"]')).toBe('▲ FIDC to Lender')
+    expect(valueText('[data-ccb-value="onHold"]')).toBe('▲ FIDC, for Lending')
     expect(valueText('[data-stablecoin-cell="Lender:pending"]')).toBe('R$ 31,200 ▼ −8,800')
 
     await user.click(back())
     expect(nowBar().textContent).toContain('Step 4 / 10')
     expectArrowNotShown(lane(), 'h1')
     expect(onchainCallSpanText()).toBe(NO_CALL_VISIBLE)
-    expect(valueText('[data-ccb-value="pledged"]')).toBe('—')
+    expect(valueText('[data-ccb-value="onHold"]')).toBe('—')
     expect(valueText('[data-stablecoin-cell="Lender:pending"]')).toBe('R$ 40,000')
+    expect(valueText('[data-box="Lender"] [data-line-value="BRLx note"]')).toBe('R$ 0')
 
     await user.click(startAgain())
     expect(nowBar().textContent).toContain('Step 1 / 10')
     expectArrowNotShown(lane(), 'f1')
     expect(onchainCallSpanText()).toBe(NO_CALL_VISIBLE)
     expect(valueText('[data-box="FIDC"] [data-line-value="BRLx note"]')).toBe('encrypted')
-    expect(valueText('[data-box="Lender"] [data-line-value="BRLx note"]')).toBe('R$ 0')
-    expect(viewerButton('Lender').getAttribute('aria-pressed')).toBe('true')
+    expectNoLenderBoxAndNoLendingStateBox(lane(), 'after Start again')
+    expect(within(group()).queryByRole('button', { name: 'Lender' }), 'the Lender has no button at step 1').toBeNull()
+    expect(within(group()).queryByRole('button', { name: 'Lending Authority' })).toBeNull()
     expect(viewerButton('Debtor').getAttribute('aria-pressed')).toBe('false')
+    await advanceTo(user, 4)
+    expect(viewerButton('Lender').getAttribute('aria-pressed'), 'the Lender is still selected in Phase 2').toBe('true')
+    expect(valueText('[data-box="Lender"] [data-line-value="BRLx note"]')).toBe('R$ 0')
   })
 })
 
@@ -1571,11 +1643,8 @@ describe('mounting modes still mask values and hide arrows per canSee', () => {
     render(<App />)
     expect(normalize(lane().querySelector('[data-box="FIDC"] [data-line-value="BRLx note"]')!.textContent ?? '')).not.toBe('encrypted')
     expect(normalize(lane().querySelector('[data-ccb-value="FIDC"]')!.textContent ?? '')).not.toBe('encrypted')
-    expect(valueText('[data-box="Lender"] [data-line-value="BRLx note"]')).toBe('R$ 0')
-    expect(valueText('[data-box="Lender"] [data-line-value="CCB"]')).toBe('—')
-    expect(valueText('[data-ccb-value="Lender"]')).toBe('—')
-    expect(valueText('[data-ccb-value="pledged"]')).toBe('—')
-    expect(valueText('[data-stablecoin-cell="Lender:pending"]')).toBe('R$ 40,000')
+    expectNoLenderBoxAndNoLendingStateBox(lane(), 'at step 1')
+    expect(valueText('[data-ccb-value="onHold"]')).toBe('—')
     expect(normalize(lane().textContent ?? '')).not.toContain('encrypted')
     expect(onchainBlockText()).not.toContain('encrypted')
     expect(arrowState(lane(), 'f1')).toBe('lit')
@@ -1586,19 +1655,32 @@ describe('mounting modes still mask values and hide arrows per canSee', () => {
     render(<App initialViewers={['Outsider']} />)
     expect(normalize(lane().querySelector('[data-box="Debtor"] [data-line-value="BRLx note"]')!.textContent ?? '')).toBe('encrypted')
     expect(normalize(lane().querySelector('[data-ccb-value="tokenId"]')!.textContent ?? '')).toBe('encrypted')
-    expect(valueText('[data-box="Lender"] [data-line-value="BRLx note"]')).toBe('encrypted')
-    expect(valueText('[data-ccb-value="pledged"]')).toBe('encrypted')
-    expect(valueText('[data-stablecoin-cell="Lender:pending"]')).toBe('encrypted')
-    expect(lane().querySelectorAll('[data-encrypted="true"]').length, 'each of the 8 party lines, 7 CCB rows, 4 loan rows and 10 Stablecoin cells').toBe(29)
+    expectNoLenderBoxAndNoLendingStateBox(lane(), 'at step 1')
+    expect(valueText('[data-ccb-value="onHold"]')).toBe('encrypted')
+    expect(lane().querySelectorAll('[data-encrypted="true"]').length, 'each of the 6 party lines, 6 CCB rows and 7 Stablecoin cells').toBe(19)
     expectArrowNotShown(lane(), 'f1')
     expect(onchainCallSpanText()).toBe(NO_CALL_VISIBLE)
+    expect(highlightedBoxes(lane())).toEqual([])
+  })
+
+  it('initialViewers={["Outsider"]} in Phase 2 also masks the Lender party box and the four loan rows', async () => {
+    const user = userEvent.setup()
+    render(<App initialViewers={['Outsider']} />)
+    for (let n = 1; n < 4; n++) await advance(user)
+    expect(nowBar().textContent).toContain('Step 4 / 10')
+    for (const selector of LENDER_PARTY_BOX_LINES) expect(valueText(selector), selector).toBe('encrypted')
+    for (const row of ['loan', 'principal', 'fee', 'owed']) expect(valueText(`[data-lending-value="${row}"]`), row).toBe('encrypted')
+    for (const selector of LENDER_CELLS_OF_THE_STATE_PANELS) expect(valueText(selector), selector).toBe('encrypted')
+    expect(lane().querySelectorAll('[data-encrypted="true"]').length, 'each of the 8 party lines, 7 CCB rows, 4 loan rows and 9 Stablecoin cells').toBe(28)
+    expectArrowNotShown(lane(), 'h1')
     expect(highlightedBoxes(lane())).toEqual([])
   })
 
   it('initialViewers={[]} renders without throwing, masks every value and shows no arrow (canSee on empty selection is always false)', () => {
     expect(() => render(<App initialViewers={[]} />)).not.toThrow()
     expect(normalize(lane().querySelector('[data-box="Debtor"] [data-line-value="BRLx note"]')!.textContent ?? '')).toBe('encrypted')
-    expect(normalize(lane().querySelector('[data-stablecoin-cell="heldForBearer:balance"]')!.textContent ?? '')).toBe('encrypted')
+    expect(normalize(lane().querySelector('[data-stablecoin-cell="nullifiers:value"]')!.textContent ?? '')).toBe('encrypted')
+    expectNoHeldForBearerRow(lane(), 'at step 1')
     expectArrowNotShown(lane(), 'f1')
     expect(onchainCallSpanText()).toBe(NO_CALL_VISIBLE)
     expect(highlightedBoxes(lane())).toEqual([])
@@ -1606,7 +1688,7 @@ describe('mounting modes still mask values and hide arrows per canSee', () => {
 })
 
 describe('a masked row carries no ▲/▼ mark, no data-change-line child, no gain/loss colour', () => {
-  it('the CCB token_id row and the Stablecoin "Held for bearer" row, masked at the step that would otherwise mark them', async () => {
+  it('the CCB token_id row, masked at the step that would otherwise mark it', async () => {
     const user = userEvent.setup()
     render(<App initialViewers={['Outsider']} />)
     await advance(user)
@@ -1623,13 +1705,13 @@ describe('a masked row carries no ▲/▼ mark, no data-change-line child, no ga
     ['Outsider', ['Outsider']],
     ['Debtor', ['Debtor']],
     ['SCD', ['SCD']],
-  ])('%s: the "Pledged" row, the FIDC holder row, the FIDC balance and the Lender cells, masked at the pledge (n=5) and at the release (n=7), which would otherwise mark them', async (_name, selection) => {
+  ])('%s: the "On hold" row, the FIDC holder row, the FIDC balance and the Lender cells, masked at the pledge (n=5) and at the redeem (n=7), which would otherwise mark them', async (_name, selection) => {
     const baselineUser = userEvent.setup()
     render(<App />)
     await advanceTo(baselineUser, 5)
     const MARKED_AT: Record<number, string[]> = {
-      5: ['[data-ccb-value="pledged"]', '[data-ccb-value="FIDC"]', '[data-stablecoin-cell="FIDC:balance"]', '[data-stablecoin-cell="Lender:pending"]'],
-      7: ['[data-ccb-value="pledged"]', '[data-ccb-value="FIDC"]', '[data-stablecoin-cell="FIDC:balance"]', '[data-stablecoin-cell="Lender:balance"]'],
+      5: ['[data-ccb-value="onHold"]', '[data-ccb-value="FIDC"]', '[data-stablecoin-cell="FIDC:balance"]', '[data-stablecoin-cell="Lender:pending"]'],
+      7: ['[data-ccb-value="onHold"]', '[data-ccb-value="FIDC"]', '[data-stablecoin-cell="FIDC:balance"]', '[data-stablecoin-cell="Lender:balance"]'],
     }
     for (const selector of MARKED_AT[5]) {
       expect(lane().querySelector(selector)!.getAttribute('data-change'), `the baseline marks ${selector} at n=5`).not.toBeNull()
@@ -1663,8 +1745,14 @@ describe('a masked row carries no ▲/▼ mark, no data-change-line child, no ga
 })
 
 describe('a box keeps its own width/height when masked vs shown in full', () => {
-  it('the Lender party box and the Lending contract box carry identical width/height style whether the sees-everything selection or Outsider is selected', () => {
+  it('in Phase 2, the Lender party box and the Lending contract box carry identical width/height style whether the sees-everything selection or Outsider is selected', async () => {
     const { unmount } = render(<App initialViewers={DEFAULT_VIEWERS} />)
+    const toPhase2 = async () => {
+      const user = userEvent.setup()
+      for (let n = 1; n < 4; n++) await advance(user)
+      expect(nowBar().textContent).toContain('Step 4 / 10')
+    }
+    await toPhase2()
     const sizeOf = (key: string) => {
       const el = lane().querySelector(`[data-box="${key}"]`) as HTMLElement
       return { width: el.style.width, height: el.style.height }
@@ -1677,6 +1765,7 @@ describe('a box keeps its own width/height when masked vs shown in full', () => 
     unmount()
 
     render(<App initialViewers={['Outsider']} />)
+    await toPhase2()
     expect(sizeOf('Lender')).toEqual(lenderFull)
     expect(sizeOf('Lending contract')).toEqual(lendingFull)
   })
@@ -1732,7 +1821,7 @@ describe('a box keeps its own width/height when masked vs shown in full', () => 
     expect(debtorBalanceOutsiderN3.querySelector('[data-encrypted="true"]'), 'masked cell shows the placeholder').not.toBeNull()
   })
 
-  it('the two Lender money cells render the same second-line slot: unchanged at the start, changed at the pledge and the release, and masked for the Debtor', async () => {
+  it('the two Lender money cells render the same second-line slot: unchanged at the start of Phase 2, changed at the pledge and the redeem, and masked for the Debtor', async () => {
     function secondLineSlot(cellEl: Element): Element | null {
       return cellEl.querySelector(':scope > [data-change-line-slot]')
     }
@@ -1740,16 +1829,18 @@ describe('a box keeps its own width/height when masked vs shown in full', () => 
 
     const user = userEvent.setup()
     render(<App initialViewers={DEFAULT_VIEWERS} />)
+    await advanceTo(user, 4)
     for (const key of ['Lender:balance', 'Lender:pending']) {
       expect(secondLineSlot(cell(key)), `${key}: unmasked unchanged cell has a second-line slot`).not.toBeNull()
       expect(cell(key).querySelector('[data-change-line]'), `${key}: unchanged cell has no data-change-line`).toBeNull()
     }
-    await advanceTo(user, 5)
+    await advance(user)
+    expect(nowBar().textContent).toContain('Step 5 / 10')
     expect(secondLineSlot(cell('Lender:pending'))?.hasAttribute('data-change-line'), 'the slot IS the real change-line at the pledge').toBe(true)
     expect(secondLineSlot(cell('Lender:balance'))?.hasAttribute('data-change-line')).toBe(false)
     await advance(user)
     await advance(user)
-    expect(secondLineSlot(cell('Lender:balance'))?.hasAttribute('data-change-line'), 'the slot IS the real change-line at the release').toBe(true)
+    expect(secondLineSlot(cell('Lender:balance'))?.hasAttribute('data-change-line'), 'the slot IS the real change-line at the redeem').toBe(true)
     expect(secondLineSlot(cell('Lender:pending'))?.hasAttribute('data-change-line')).toBe(false)
     const fontSizeOfTheChangedSlot = (secondLineSlot(cell('Lender:balance')) as HTMLElement).style.fontSize
     const fontSizeOfTheUnchangedSlot = (secondLineSlot(cell('Lender:pending')) as HTMLElement).style.fontSize

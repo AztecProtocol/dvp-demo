@@ -27,7 +27,7 @@ const ITEMS: VisibilityItem[] = [
   'ccbState:holder:SCD',
   'ccbState:holder:FIDC',
   'ccbState:holder:Lender',
-  'ccbState:pledged',
+  'ccbState:onHold',
   'lendingState:loan',
   'stablecoinState:row:Debtor',
   'stablecoinState:row:SCD',
@@ -46,7 +46,7 @@ const PLEDGE_ITEMS: VisibilityItem[] = [
   'h4',
   'h5',
   'h6',
-  'ccbState:pledged',
+  'ccbState:onHold',
   'lendingState:loan',
   'ccbState:holder:Lender',
   'stablecoinState:row:Lender',
@@ -99,9 +99,9 @@ describe('canSee and the three authorities', () => {
     }
   })
 
-  it('the CCB Authority sees the pledge, its release, the "Pledged" row and the Lender holder row, and no money transfer of the pledge and no loan record', () => {
+  it('the CCB Authority sees the CCB hold, the CCB redeem, the "On hold" row and the Lender holder row, and no money transfer of the pledge and no loan record', () => {
     const shown = PLEDGE_ITEMS.filter((item) => canSee(['CCB Authority'], item))
-    expect(shown).toEqual(['h2', 'h6', 'ccbState:pledged', 'ccbState:holder:Lender'])
+    expect(shown).toEqual(['h2', 'h6', 'ccbState:onHold', 'ccbState:holder:Lender'])
   })
 
   it('the Lending Authority sees the loan record, and no other item of the page', () => {
@@ -148,7 +148,7 @@ describe('canSee(["Debtor"], ...) never reveals which party holds the CCB', () =
 })
 
 describe('canSee(["Debtor"], ...) and canSee(["SCD"], ...) never reveal that the CCB was pledged', () => {
-  it('is false for h1 to h6, ccbState:pledged, lendingState:loan, ccbState:holder:Lender and stablecoinState:row:Lender', () => {
+  it('is false for h1 to h6, ccbState:onHold, lendingState:loan, ccbState:holder:Lender and stablecoinState:row:Lender', () => {
     for (const item of PLEDGE_ITEMS) {
       expect(canSee(['Debtor'], item), `${item} for Debtor`).toBe(false)
       expect(canSee(['SCD'], item), `${item} for SCD`).toBe(false)
@@ -163,7 +163,7 @@ describe('canSee(["Debtor"], ...) and canSee(["SCD"], ...) never reveal that the
 })
 
 describe('canSee(["Lender"], ...) and canSee(["FIDC"], ...) on the pledge', () => {
-  it('the Lender sees the CCB pledge, the advance, the redemption, the release, the token id, the CCB nullifiers, the loan record and its own rows, and nothing else', () => {
+  it('the Lender sees the CCB hold, the advance, the redemption, the CCB redeem, the token id, the CCB nullifiers, the loan record and its own rows, and nothing else', () => {
     const shown = ITEMS.filter((item) => canSee(['Lender'], item))
     expect(shown).toEqual([
       'h2',
@@ -173,7 +173,7 @@ describe('canSee(["Lender"], ...) and canSee(["FIDC"], ...) on the pledge', () =
       'ccbState:tokenId',
       'ccbState:nullifiers',
       'ccbState:holder:Lender',
-      'ccbState:pledged',
+      'ccbState:onHold',
       'lendingState:loan',
       'stablecoinState:row:Lender',
     ])
@@ -207,8 +207,8 @@ describe('canSee(["Lender"], ...) and canSee(["FIDC"], ...) on the pledge', () =
     }
   })
 
-  it('the FIDC sees each of h1 to h6, the "Pledged" row and the loan record, and not the rows of the Lender', () => {
-    for (const item of ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ccbState:pledged', 'lendingState:loan'] as VisibilityItem[]) {
+  it('the FIDC sees each of h1 to h6, the "On hold" row and the loan record, and not the rows of the Lender', () => {
+    for (const item of ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ccbState:onHold', 'lendingState:loan'] as VisibilityItem[]) {
       expect(canSee(['FIDC'], item), item).toBe(true)
     }
     expect(canSee(['FIDC'], 'ccbState:holder:Lender')).toBe(false)
@@ -300,7 +300,7 @@ describe('the visibility table of HANDOFF.md section 8, for the selections the p
     'ccbState:holder:SCD': ['SCD', 'CCB Authority'],
     'ccbState:holder:FIDC': ['FIDC', 'CCB Authority'],
     'ccbState:holder:Lender': ['Lender', 'CCB Authority'],
-    'ccbState:pledged': ['FIDC', 'Lender', 'CCB Authority'],
+    'ccbState:onHold': ['FIDC', 'Lender', 'CCB Authority'],
     'lendingState:loan': ['FIDC', 'Lender', 'Lending Authority'],
     'stablecoinState:row:Debtor': ['Debtor', 'Stablecoin Authority'],
     'stablecoinState:row:SCD': ['SCD', 'Stablecoin Authority'],

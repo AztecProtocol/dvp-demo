@@ -1,5 +1,5 @@
 use aztec::protocol::hash::poseidon2_hash_bytes;
-use ccb::{loan_terms::{DOM_SEP__CCB_MINTED, DOM_SEP__CCB_TOKEN_ID, DOM_SEP__MINT_APPROVAL}, pledge_note::DOM_SEP__PLEDGE_LOCK};
+use ccb::{hold_note::DOM_SEP__HOLD_LOCK, loan_terms::{DOM_SEP__CCB_MINTED, DOM_SEP__CCB_TOKEN_ID, DOM_SEP__MINT_APPROVAL}};
 use lending::terms::{DOM_SEP__LENDING_CRITERIA, DOM_SEP__PLEDGE_TERMS};
 use settlement::terms::{DOM_SEP__DEBTOR_DEAL, DOM_SEP__FIDC_DEAL, DOM_SEP__REPAID_CCB};
 use compliance::{
@@ -34,7 +34,7 @@ fn each_domain_separator_and_fixed_slot_is_derived_from_its_name() {
     assert_eq(DOM_SEP__DEBTOR_DEAL, derived("debtor_deal"));
     assert_eq(DOM_SEP__FIDC_DEAL, derived("fidc_deal"));
     assert_eq(DOM_SEP__REPAID_CCB, derived("repaid_ccb"));
-    assert_eq(DOM_SEP__PLEDGE_LOCK, derived("pledge_lock"));
+    assert_eq(DOM_SEP__HOLD_LOCK, derived("hold_lock"));
     assert_eq(DOM_SEP__PLEDGE_TERMS, derived("pledge_terms"));
     assert_eq(DOM_SEP__LENDING_CRITERIA, derived("lending_criteria"));
 }

@@ -571,8 +571,8 @@ it('opens no proof dialog when replaying the pledge or the redeem without a rece
   expect(drawer).not.toHaveTextContent('Committed · block #46')
 })
 
-it('asks the runner for the Lender with the other viewers, and reloads the loan without it when the Lender is deselected', async () => {
-  const fetch = vi.fn(async () => Response.json(completedLoan([1, 2, 4, 6, 8, 9])))
+it('in Phase 2, asks the runner for the Lender with the other viewers, and reloads the loan without it when the Lender is deselected', async () => {
+  const fetch = vi.fn(async () => Response.json(loanThroughStage(4, [1, 2, 4])))
   vi.stubGlobal('fetch', fetch)
   const user = userEvent.setup()
   const mounted = render(<LiveDemo />)

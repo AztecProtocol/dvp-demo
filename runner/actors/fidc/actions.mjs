@@ -102,14 +102,15 @@ export async function pledge(id) {
   }
   const remaining = get(key + '/remaining'),
     fee = p.loan_fee,
-    pledgeHash = await read('lending', 'pledge_hash', terms.loan, fee);
+    pledgeHash = await read('lending', 'pledge_hash', terms.loan, terms.lender, fee);
   return send(key, role, [terms, fee, remaining, nonce], async (opts) => {
     const auth = await witness(
-      contract('ccb').methods.pledge(
+      contract('ccb').methods.hold(
         role.address,
-        terms.lender,
-        terms.loan,
+        await token(terms.loan),
+        terms.loan.repayment_amount,
         pledgeHash,
+        terms.lender,
         nonce,
       ),
       'lending',

@@ -54,7 +54,8 @@ describe('mounting the root component twice: the Business Flow lane stays indepe
 
     for (const laneEl of [laneA, laneB]) {
       const boxes = laneEl.querySelectorAll('[data-box]')
-      expect(boxes.length).toBe(5)
+      expect(boxes.length).toBe(4)
+      expect(laneEl.querySelector('[data-box="Lender"]')).toBeNull()
       const litPath = laneEl.querySelector('path[data-arrow="dToS"][data-arrow-state="lit"]')
       expect(litPath).toBeTruthy()
       const labelWrapper = laneEl.querySelector('[data-arrow-label="dToS"]')

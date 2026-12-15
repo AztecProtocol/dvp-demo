@@ -75,7 +75,7 @@ export type VisibilityItem =
   | 'ccbState:holder:SCD'
   | 'ccbState:holder:FIDC'
   | 'ccbState:holder:Lender'
-  | 'ccbState:pledged'
+  | 'ccbState:onHold'
   | 'lendingState:loan'
   | 'stablecoinState:row:Debtor'
   | 'stablecoinState:row:SCD'
@@ -244,7 +244,7 @@ const VISIBLE_TO: Record<VisibilityItem, readonly Viewer[]> = {
   'ccbState:holder:SCD': ['SCD', 'CCB Authority'],
   'ccbState:holder:FIDC': ['FIDC', 'CCB Authority'],
   'ccbState:holder:Lender': ['Lender', 'CCB Authority'],
-  'ccbState:pledged': ['FIDC', 'Lender', 'CCB Authority'],
+  'ccbState:onHold': ['FIDC', 'Lender', 'CCB Authority'],
   'lendingState:loan': ['FIDC', 'Lender', 'Lending Authority'],
   'stablecoinState:row:Debtor': ['Debtor', 'Stablecoin Authority'],
   'stablecoinState:row:SCD': ['SCD', 'Stablecoin Authority'],

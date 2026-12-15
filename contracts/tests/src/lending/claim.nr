@@ -1,5 +1,5 @@
 use crate::lending::utils::{
-    self, ccb_of, claim_collateral, claim_collateral_as, fidc_money_after_origination, money_of, Pledge, pledged,
+    self, ccb_of, claim_collateral, claim_collateral_as, fidc_money_after_origination, money_of, Pledge, held,
     sign_and_pledge, sign_and_redeem,
 };
 use crate::settlement::utils::{mature, repay, repayment_amount, sign_and_settle_maturity};
@@ -20,7 +20,7 @@ unconstrained fn the_lender_takes_a_ccb_that_was_not_redeemed_by_the_maturity_da
 
     assert_eq(ccb_of(env, pledge, pledge.lender), repayment_amount);
     assert_eq(ccb_of(env, pledge, pledge.deal.fidc), 0);
-    assert_eq(pledged(env, pledge), 0);
+    assert_eq(held(env, pledge), 0);
 }
 
 #[test]

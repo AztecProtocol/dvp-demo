@@ -26,6 +26,12 @@ export function phaseOfStep(n: number): PhaseNumber {
   return n <= 3 ? 1 : n <= 7 ? 2 : 3
 }
 
+export const LENDING_PHASE: PhaseNumber = 2
+
+export function isLendingPhase(n: number): boolean {
+  return phaseOfStep(n) === LENDING_PHASE
+}
+
 export const LIT_BY_N: Record<number, OnchainArrowKey[]> = {
   1: ['f1'],
   2: ['f2'],

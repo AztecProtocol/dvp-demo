@@ -116,22 +116,32 @@ The Debtor's approval of a mint (see `docs/PHASE_1.md`).
   function `token_id_of`.
 - The private events `MintApproved` and `ApprovalWithdrawn`.
 
-The pledge of a CCB as collateral (see decision 23 of `dvp-flows-overview/DECISIONS.md`). Nothing that was in `CCB`
-before is changed.
+A hold on a CCB, which a lending contract uses to take a CCB as collateral (see decision 27 of
+`dvp-flows-overview/DECISIONS.md`). `CCB` has no code about lending. Nothing that was in `CCB` before is changed.
 
-- Storage: `pledges`. Its note and its lock are in `pledge_note.nr`. A Pledge Note holds the lender, the token id,
-  the amount and the lock. Its nullifier uses no key, as the Pending Note of `Stablecoin` does.
-- `pledge(from, lender, loan, terms_hash, nonce)`, which moves a whole CCB from the balance of `from` to a Pledge
-  Note. The lock is computed from the caller and `terms_hash`. It needs `from` not Frozen and `lender` registered,
-  and it moves under an authwit when the caller is not `from`. It sends the Pledge Note and a `Pledged` event to
-  the lender and to the Regulator.
-- `release_pledge(pledger, lender, to, id, amount, terms_hash)`, which the address that the lock names calls. `to` is
-  the pledger or the lender. It has no freeze check on an account, as `release` of `Stablecoin` has none. It sends
-  `PledgeReleased` to the Regulator.
-- `force_release_pledge(pledger, lender, to, id, amount, lock)`, which only the Regulator can call. `force_transfer`
-  does not reach a pledged CCB, because a pledged CCB is in no balance.
-- The utility functions `pledged_amount` and `pledge_lock_for`.
-- The private events `Pledged` and `PledgeReleased`.
+- Storage: `holds`. Its note and its lock are in `hold_note.nr`. A Hold Note holds the token id, the amount and the
+  lock. Its nullifier uses no key, as the Pending Note of `Stablecoin` does.
+- `approve_custodian(custodian)` and `revoke_custodian(custodian)`, which only the Regulator can call, and the
+  utility function `is_custodian`. A custodian is an address that can put tokens on hold. It needs no key and no
+  registration, so a contract can be one. The approval is a chain of nullifiers, in `compliance/src/custody.nr`.
+- `hold(from, id, amount, terms_hash, counterparty, nonce)`, which moves units from the balance of `from` to a Hold
+  Note. The caller is the custodian, and the Regulator must have approved it. The lock is computed from the caller
+  and `terms_hash`. It needs `from` not Frozen and `counterparty` registered, and it moves under an authwit when
+  the caller is not `from`. It sends the Hold Note to `from`, to `counterparty` and to the Regulator, and a `Held`
+  event to the Regulator.
+- `redeem(holder, to, id, amount, terms_hash)`, which the custodian that the lock names calls. The custodian names
+  `to`, which must be registered. It has no freeze check on an account, as `release` of `Stablecoin` has none. It
+  sends `HoldRedeemed` to the Regulator.
+- `force_redeem(holder, to, id, amount, lock)`, which only the Regulator can call. `force_transfer` does not reach
+  units on hold, because they are in no balance.
+- The utility functions `held_amount` and `hold_lock_for`.
+- The private events `Held` and `HoldRedeemed`.
+
+### Added to `compliance`
+
+- `switch.nr`: a switch that is kept as a chain of nullifiers, which a private function can prove at its anchor
+  block. The freeze of a contract or of an asset (`freeze_policy.nr`) and the approval of a custodian
+  (`custody.nr`) both use it.
 
 ### Changed in the freeze note
 

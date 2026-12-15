@@ -6,7 +6,7 @@ use aztec::macros::aztec;
 #[aztec]
 pub contract Lending {
     use aztec::{
-        macros::{functions::{external, initializer}, storage::storage},
+        macros::{events::event, functions::{external, initializer}, storage::storage},
         messages::delivery::MessageDelivery,
         protocol::address::AztecAddress,
         state_vars::Owned,
@@ -16,6 +16,22 @@ pub contract Lending {
     use crate::loan_note::{Loan, LoanNotes};
     use crate::terms::{self, PledgeTerms};
     use stablecoin::Stablecoin;
+
+    /// A pledge of a whole CCB. Sent privately to the Lender. It carries the five values behind the token id, so
+    /// that the Lender can claim the repayment if it takes the CCB. The CCB contract does not send them: it knows
+    /// that the CCB is on hold, and not why. The Regulator of this contract is not sent them either. It has the
+    /// Loan Note, which names the CCB by its token id.
+    #[event]
+    pub struct Pledged {
+        pub pledger: AztecAddress,
+        pub lender: AztecAddress,
+        pub ccb: AztecAddress,
+        pub debtor: AztecAddress,
+        pub money: AztecAddress,
+        pub repayment_amount: u128,
+        pub maturity: u64,
+        pub salt: Field,
+    }
 
     #[storage]
     struct Storage<Context> {
@@ -30,9 +46,12 @@ pub contract Lending {
         regulation::address(self.context).initialize(regulator);
     }
 
-    /// Pledges a CCB for an advance. The whole CCB of `terms.loan` leaves the caller's balance and is locked in the
+    /// Pledges a CCB for an advance. The whole CCB of `terms.loan` leaves the caller's balance and is on hold in the
     /// CCB contract, the advance goes from the Lender's commitment to the caller, and a Loan Note records the loan.
     /// All three happen, or none.
+    ///
+    /// This contract is the custodian of the hold. The Regulator of the CCB contract must have approved it as one.
+    /// The CCB contract knows that the CCB is on hold for this contract. It does not know the Lender or the terms.
     ///
     /// The caller is the holder of the CCB. The advance is `ADVANCE_PERCENT` of the repayment amount of the CCB.
     /// This contract computes it, so the caller cannot ask for more.
@@ -44,10 +63,13 @@ pub contract Lending {
     /// contract draws nothing. `remaining` is what is left of the commitment, as `Stablecoin.allowance_left` gives
     /// it.
     ///
-    /// The Pledge Note is locked under this contract and the pledge hash of `terms` and `fee`. Only `redeem` and
-    /// `claim_collateral` release it.
+    /// The Hold Note is locked under this contract and the pledge hash of `terms` and `fee`, which names the
+    /// Lender. So only a Loan Note of that Lender ends the hold. Only `redeem` and
+    /// `claim_collateral` end the hold. The CCB contract sends the Hold Note to the Lender too, whose wallet needs it
+    /// to take the CCB.
     ///
     /// The Loan Note holds the advance and the fee. It is sent to the caller, to the Lender and to the Regulator.
+    /// `Pledged` is sent to the Lender.
     ///
     /// Fails at or after the maturity date of the CCB. The pledge moves under an authwit from the caller that names
     /// this contract as the caller, with `nonce`.
@@ -59,7 +81,14 @@ pub contract Lending {
         terms::limit_to_before_maturity(self.context, loan.maturity);
 
         let pledge_hash = terms.pledge_hash_for_a_principal(principal, fee);
-        self.call(CCB::at(terms.ccb).pledge(pledger, terms.lender, loan, pledge_hash, nonce));
+        self.call(CCB::at(terms.ccb).hold(
+            pledger,
+            loan.token_id(),
+            loan.repayment_amount,
+            pledge_hash,
+            terms.lender,
+            nonce,
+        ));
         self.call(Stablecoin::at(loan.money).draw_down(
             terms.lender,
             pledger,
@@ -73,6 +102,17 @@ pub contract Lending {
         loan_note.deliver(MessageDelivery::onchain_constrained());
         loan_note.deliver_to(terms.lender, MessageDelivery::onchain_constrained());
         loan_note.deliver_to(regulator, MessageDelivery::onchain_constrained());
+
+        self.emit(Pledged {
+            pledger,
+            lender: terms.lender,
+            ccb: terms.ccb,
+            debtor: loan.debtor,
+            money: loan.money,
+            repayment_amount: loan.repayment_amount,
+            maturity: loan.maturity,
+            salt: loan.salt,
+        }).deliver_to(terms.lender, MessageDelivery::onchain_constrained());
     }
 
     /// Redeems a pledged CCB. The caller pays the advance and the fee to the Lender, the CCB returns to the caller's
@@ -82,7 +122,10 @@ pub contract Lending {
     /// cannot pay less. The amount is the same on each day.
     ///
     /// There is no last date. A redeem works until the Lender takes the CCB with `claim_collateral`. The two
-    /// spend the same Loan Note and the same Pledge Note, so one of them succeeds.
+    /// spend the same Loan Note and the same Hold Note, so one of them succeeds.
+    ///
+    /// The CCB contract gives the CCB to the address that this contract names. This contract names the caller, and
+    /// the Loan Note is stored under the caller, so nobody redeems the CCB of another pledger.
     ///
     /// The payment moves under an authwit from the caller that names this contract as the caller, with `nonce`.
     #[external("private")]
@@ -97,9 +140,8 @@ pub contract Lending {
             loan_note.principal + loan_note.fee,
             nonce,
         ));
-        self.call(CCB::at(terms.ccb).release_pledge(
+        self.call(CCB::at(terms.ccb).redeem(
             pledger,
-            terms.lender,
             pledger,
             loan.token_id(),
             loan.repayment_amount,
@@ -110,7 +152,8 @@ pub contract Lending {
     /// Takes a pledged CCB that its pledger did not redeem. The CCB goes to the Lender, which can then claim the
     /// repayment as the holder. The Loan Note is spent. The Lender gets no fee.
     ///
-    /// The caller is the Lender that the Loan Note names. Fails before the maturity date of the CCB. The check
+    /// The caller is the Lender that the Loan Note names. The CCB contract does not check who receives the CCB, so
+    /// this check is the only one. Fails before the maturity date of the CCB. The check
     /// uses the time of the block that the transaction is anchored to. That block is in the past, so a claim can
     /// have to wait for the next block, but it is never early.
     #[external("private")]
@@ -121,9 +164,8 @@ pub contract Lending {
         assert(self.context.get_anchor_block_header().timestamp() >= loan.maturity, "The CCB has not matured");
         let loan_note = self.storage.loans.at(pledger).close(lender, terms.ccb, loan.token_id());
 
-        self.call(CCB::at(terms.ccb).release_pledge(
+        self.call(CCB::at(terms.ccb).redeem(
             pledger,
-            lender,
             lender,
             loan.token_id(),
             loan.repayment_amount,
@@ -133,7 +175,7 @@ pub contract Lending {
 
     /// Removes the Loan Note of `pledger` with `lender` on one CCB. Only the Regulator can call this.
     ///
-    /// It does not move the CCB. `CCB.force_release_pledge` moves a pledged CCB and does not remove the Loan Note.
+    /// It does not move the CCB. `CCB.force_redeem` moves a CCB that is on hold and does not remove the Loan Note.
     /// The Regulator of the CCB contract calls that function. The two Regulators act together, in each order.
     #[external("private")]
     fn force_close(pledger: AztecAddress, lender: AztecAddress, ccb: AztecAddress, token_id: Field) {
@@ -157,10 +199,10 @@ pub contract Lending {
         terms::lending_criteria(ccb, money, face, fee)
     }
 
-    /// The hash that the Pledge Note of `loan` is locked under, for the fixed fee `fee`.
+    /// The hash that the Hold Note of `loan` is locked under, for the fixed fee `fee`.
     #[external("utility")]
-    unconstrained fn pledge_hash(loan: LoanTerms, fee: u128) -> Field {
-        terms::pledge_hash(loan.money, terms::advance_for(loan.repayment_amount), fee, loan.maturity)
+    unconstrained fn pledge_hash(loan: LoanTerms, lender: AztecAddress, fee: u128) -> Field {
+        terms::pledge_hash(loan.money, terms::advance_for(loan.repayment_amount), fee, loan.maturity, lender)
     }
 
     /// The advance for a CCB with the face value `face`.

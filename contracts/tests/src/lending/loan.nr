@@ -1,5 +1,5 @@
 use crate::lending::utils::{
-    self, ccb_of, claim_collateral, loan, money_of, Pledge, pledged, sign_and_pledge, sign_and_pledge_as,
+    self, ccb_of, claim_collateral, loan, money_of, Pledge, held, sign_and_pledge, sign_and_pledge_as,
     sign_and_redeem, sign_and_redeem_as,
 };
 use crate::settlement::utils::{mature, repayment_amount};
@@ -20,16 +20,15 @@ unconstrained fn force_close(env: TestEnvironment, pledge: Pledge, caller: Aztec
     );
 }
 
-unconstrained fn force_release_to_the_fidc(env: TestEnvironment, pledge: Pledge) {
+unconstrained fn force_redeem_to_the_fidc(env: TestEnvironment, pledge: Pledge) {
     env.call_private(
         pledge.deal.regulator,
-        CCB::at(pledge.deal.ccb).force_release_pledge(
+        CCB::at(pledge.deal.ccb).force_redeem(
             pledge.deal.fidc,
-            pledge.lender,
             pledge.deal.fidc,
             pledge.token_id(),
             repayment_amount,
-            pledge.pledge_lock(),
+            pledge.hold_lock(),
         ),
     );
 }
@@ -100,13 +99,13 @@ unconstrained fn a_loan_is_recorded_for_its_pledger_only() {
 }
 
 #[test]
-unconstrained fn the_lending_authority_can_close_a_loan_and_the_ccb_stays_pledged() {
+unconstrained fn the_lending_authority_can_close_a_loan_and_the_ccb_stays_on_hold() {
     let (env, pledge) = setup_pledged();
 
     force_close(env, pledge, pledge.lending_authority);
 
     assert(!loan(env, pledge).open);
-    assert_eq(pledged(env, pledge), repayment_amount);
+    assert_eq(held(env, pledge), repayment_amount);
     assert_eq(ccb_of(env, pledge, pledge.deal.fidc), 0);
     assert_eq(money_of(env, pledge, pledge.lender), 0);
 }
@@ -133,18 +132,17 @@ unconstrained fn the_regulator_of_the_ccb_contract_cannot_close_a_loan() {
 }
 
 #[test(should_fail_with = "caller is not regulator")]
-unconstrained fn the_lending_authority_cannot_release_a_pledge() {
+unconstrained fn the_lending_authority_cannot_end_a_hold() {
     let (env, pledge) = setup_pledged();
 
     env.call_private(
         pledge.lending_authority,
-        CCB::at(pledge.deal.ccb).force_release_pledge(
+        CCB::at(pledge.deal.ccb).force_redeem(
             pledge.deal.fidc,
-            pledge.lender,
             pledge.deal.fidc,
             pledge.token_id(),
             repayment_amount,
-            pledge.pledge_lock(),
+            pledge.hold_lock(),
         ),
     );
 }
@@ -174,25 +172,25 @@ unconstrained fn the_lender_cannot_take_the_ccb_of_a_loan_that_the_lending_autho
 }
 
 #[test]
-unconstrained fn the_two_authorities_end_a_loan_with_a_release_of_the_pledge_and_a_close_of_the_loan() {
+unconstrained fn the_two_authorities_end_a_loan_with_a_forced_redeem_and_a_close_of_the_loan() {
     let (env, pledge) = setup_pledged();
-    force_release_to_the_fidc(env, pledge);
+    force_redeem_to_the_fidc(env, pledge);
     assert(loan(env, pledge).open);
 
     force_close(env, pledge, pledge.lending_authority);
 
     assert(!loan(env, pledge).open);
-    assert_eq(pledged(env, pledge), 0);
+    assert_eq(held(env, pledge), 0);
     assert_eq(ccb_of(env, pledge, pledge.deal.fidc), repayment_amount);
 }
 
 #[test]
-unconstrained fn the_regulator_can_release_the_pledge_of_a_loan_that_the_lending_authority_closed() {
+unconstrained fn the_regulator_can_end_the_hold_of_a_loan_that_the_lending_authority_closed() {
     let (env, pledge) = setup_pledged();
     force_close(env, pledge, pledge.lending_authority);
 
-    force_release_to_the_fidc(env, pledge);
+    force_redeem_to_the_fidc(env, pledge);
 
-    assert_eq(pledged(env, pledge), 0);
+    assert_eq(held(env, pledge), 0);
     assert_eq(ccb_of(env, pledge, pledge.deal.fidc), repayment_amount);
 }

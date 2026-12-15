@@ -49,7 +49,7 @@ const EXPECTED: Record<ProveActionType, Expected> = {
     step: 4,
     call: 'Lending.pledge',
     prover: 'FIDC',
-    appNames: ['Lending::pledge', 'CCB::pledge', 'Stablecoin::draw_down'],
+    appNames: ['Lending::pledge', 'CCB::hold', 'Stablecoin::draw_down'],
     kernelInner: 2,
     total: 5,
   },
@@ -57,7 +57,7 @@ const EXPECTED: Record<ProveActionType, Expected> = {
     step: 6,
     call: 'Lending.redeem',
     prover: 'FIDC',
-    appNames: ['Lending::redeem', 'Stablecoin::transfer_private_to_private', 'CCB::release_pledge'],
+    appNames: ['Lending::redeem', 'Stablecoin::transfer_private_to_private', 'CCB::redeem'],
     kernelInner: 2,
     total: 5,
   },
@@ -683,7 +683,7 @@ describe('reopening after a close leaves no stale row or progress', () => {
     expect(rows).toHaveLength(5)
     expect(rows[0].getAttribute('data-row-name')).toContain('Lending::redeem')
     expect(rows.some((r) => r.getAttribute('data-row-name')?.includes('Lending::pledge'))).toBe(false)
-    expect(rows.some((r) => r.getAttribute('data-row-name')?.includes('CCB::pledge'))).toBe(false)
+    expect(rows.some((r) => r.getAttribute('data-row-name')?.includes('CCB::hold'))).toBe(false)
     expect(rows.some((r) => r.getAttribute('data-row-name')?.includes('draw_down'))).toBe(false)
     expect(rows[0].getAttribute('data-row-status')).toBe('proving')
     expect(rows.slice(1).every((r) => r.getAttribute('data-row-status') === 'queued')).toBe(true)

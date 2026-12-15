@@ -150,7 +150,7 @@ function labelWhenLit(key: Key, P: string, L: string, A: string, R: string): str
     case 'h1':
       return 'pledge'
     case 'h2':
-      return 'pledge · CCB locked'
+      return 'hold · CCB on hold'
     case 'h3':
       return `draw_down · R$ ${A} · Lender’s commitment to FIDC`
     case 'h4':
@@ -158,7 +158,7 @@ function labelWhenLit(key: Key, P: string, L: string, A: string, R: string): str
     case 'h5':
       return `money transfer · R$ ${R} · FIDC to Lender`
     case 'h6':
-      return 'release_pledge · CCB to FIDC'
+      return 'redeem · CCB to FIDC'
     case 'g7':
       return 'make_repayment'
     case 'g8':
@@ -188,8 +188,40 @@ function boxByKey(laneEl: Element, key: string): Element {
   return el
 }
 
+const BOXES_OF_EVERY_PHASE = ['CCB contract', 'Debtor', 'FIDC', 'SCD', 'Settlement contract', 'Stablecoin contract']
+
+function isLendingPhaseAt(n: number): boolean {
+  return n >= 4 && n <= 7
+}
+
+function assertLenderAndLendingStateAtN(laneEl: Element, n: number) {
+  const boxes = Array.from(laneEl.querySelectorAll('[data-box]'), (b) => b.getAttribute('data-box')).sort()
+  const expected = isLendingPhaseAt(n) ? [...BOXES_OF_EVERY_PHASE, 'Lender', 'Lending contract'].sort() : BOXES_OF_EVERY_PHASE
+  expect(boxes, `boxes at n=${n}`).toEqual(expected)
+  const stateBoxes = Array.from(laneEl.querySelectorAll('[data-state-placeholder]'), (b) =>
+    b.getAttribute('data-state-placeholder'),
+  ).sort()
+  const expectedStateBoxes = isLendingPhaseAt(n)
+    ? ['CCB contract', 'Lending contract', 'Stablecoin contract']
+    : ['CCB contract', 'Stablecoin contract']
+  expect(stateBoxes, `state boxes at n=${n}`).toEqual(expectedStateBoxes)
+  for (const selector of ['[data-ccb-row="Lender"]', '[data-stablecoin-row="Lender"]']) {
+    expect(laneEl.querySelectorAll(selector).length, `${selector} at n=${n}`).toBe(isLendingPhaseAt(n) ? 1 : 0)
+  }
+  if (isLendingPhaseAt(n)) {
+    const panel = laneEl.querySelector('[data-state-box="Lending"]')!
+    expect(panel.firstElementChild?.textContent, `title of the loan panel at n=${n}`).toBe('Lender Loan Terms')
+    expect(panel.textContent, `no old title at n=${n}`).not.toContain('Lending contract state')
+  } else {
+    expect(laneEl.textContent, `no "Lender Loan Terms" title at n=${n}`).not.toContain('Lender Loan Terms')
+    expect(laneEl.querySelector('[data-lending-row]'), `no Lending state row at n=${n}`).toBeNull()
+    expect(laneEl.textContent, `no "Lending contract" text at n=${n}`).not.toContain('Lending contract')
+  }
+}
+
 function assertLaneAtN(n: number, routeOn: boolean) {
   const laneEl = lane()
+  assertLenderAndLendingStateAtN(laneEl, n)
   const formattedP = formatAmount(CONSTANTS.P)
   const formattedL = formatAmount(CONSTANTS.L)
   const formattedA = formatAmount(CONSTANTS.A)
@@ -278,7 +310,8 @@ function assertLaneAtN(n: number, routeOn: boolean) {
 }
 
 describe('the lane header and boxes', () => {
-  it('shows the heading, the Aztec Network tag and the eight boxes', () => {
+  it('shows the heading, the Aztec Network tag and the six boxes of Phase 1, without the Lender and the Lending contract, and both boxes in Phase 2', async () => {
+    const user = userEvent.setup()
     render(<App />)
     const laneEl = lane()
     const scoped = within(laneEl)
@@ -289,13 +322,12 @@ describe('the lane header and boxes', () => {
     expect(scoped.queryByText('Pending commit')).not.toBeInTheDocument()
 
     const boxEls = laneEl.querySelectorAll('[data-box]')
-    expect(boxEls.length).toBe(8)
+    expect(boxEls.length).toBe(6)
     const values = Array.from(boxEls).map((b) => b.getAttribute('data-box')).sort()
-    expect(values).toEqual(
-      ['CCB contract', 'Debtor', 'Settlement contract', 'Lending contract', 'FIDC', 'Lender', 'SCD', 'Stablecoin contract'].sort(),
-    )
+    expect(values).toEqual(['CCB contract', 'Debtor', 'Settlement contract', 'FIDC', 'SCD', 'Stablecoin contract'].sort())
+    assertLenderAndLendingStateAtN(laneEl, 1)
 
-    expect(laneEl.querySelectorAll('[data-line-value]').length, 'eight data-line-value elements total').toBe(8)
+    expect(laneEl.querySelectorAll('[data-line-value]').length, 'six data-line-value elements in Phase 1').toBe(6)
 
     const ROLE_BY_PARTY: Record<'Debtor' | 'SCD' | 'FIDC' | 'Lender', string> = {
       Debtor: 'Party',
@@ -304,7 +336,7 @@ describe('the lane header and boxes', () => {
       Lender: 'Party',
     }
 
-    for (const name of ['Debtor', 'SCD', 'FIDC', 'Lender'] as const) {
+    const assertPartyBox = (name: 'Debtor' | 'SCD' | 'FIDC' | 'Lender') => {
       const box = boxByKey(laneEl, name) as HTMLElement
       expect(within(box).getByText(name)).toBeInTheDocument()
       expect(within(box).getByText('BRLx note')).toBeInTheDocument()
@@ -329,6 +361,7 @@ describe('the lane header and boxes', () => {
       }
       expect(actualDirectTexts.sort(), `${name}: no stray direct text`).toEqual([...expectedDirectTexts].sort())
     }
+    for (const name of ['Debtor', 'SCD', 'FIDC'] as const) assertPartyBox(name)
 
     const roleAndName: Record<string, [string, string]> = {
       'CCB contract': ['MultiToken', 'CCB contract'],
@@ -336,7 +369,8 @@ describe('the lane header and boxes', () => {
       'Lending contract': ['Contract', 'Lending contract'],
       'Stablecoin contract': ['Token', 'Stablecoin contract'],
     }
-    for (const [boxKey, [role, name]] of Object.entries(roleAndName)) {
+    const assertContractBox = (boxKey: string) => {
+      const [role, name] = roleAndName[boxKey]
       const box = boxByKey(laneEl, boxKey) as HTMLElement
       expect(normalize(box.textContent ?? '')).toBe(role + name)
 
@@ -352,6 +386,13 @@ describe('the lane header and boxes', () => {
       }
       expect(actual.sort(), `${boxKey}: no stray direct text`).toEqual(expected)
     }
+    for (const boxKey of ['CCB contract', 'Settlement contract', 'Stablecoin contract']) assertContractBox(boxKey)
+
+    for (const n of [1, 2, 3]) await forwardFrom(n, user)
+    assertLenderAndLendingStateAtN(laneEl, 4)
+    expect(laneEl.querySelectorAll('[data-line-value]').length, 'eight data-line-value elements in Phase 2').toBe(8)
+    assertPartyBox('Lender')
+    assertContractBox('Lending contract')
   })
 })
 
@@ -364,7 +405,9 @@ describe('the CCB and BRLx note lines across a full run', () => {
     let state = initialState()
 
     function checkAtCurrentState(n: number) {
-      for (const party of ['Debtor', 'SCD', 'Lender'] as const) {
+      assertLenderAndLendingStateAtN(laneEl, n)
+      const partiesWithoutACcb = isLendingPhaseAt(n) ? (['Debtor', 'SCD', 'Lender'] as const) : (['Debtor', 'SCD'] as const)
+      for (const party of partiesWithoutACcb) {
         const box = boxByKey(laneEl, party)
         expect(dataLineValue(box, 'CCB'), `${party} CCB at n=${n}`).toBe('—')
         expect(dataLineValue(box, 'BRLx note'), `${party} BRLx at n=${n}`).toBe(`R$ ${formatAmount(state.bal[party])}`)
@@ -375,7 +418,7 @@ describe('the CCB and BRLx note lines across a full run', () => {
         expect(dataLineValue(fidcBox, 'CCB'), `FIDC CCB at n=${n}`).toMatch(/^0x[0-9a-f]+…[0-9a-f]+$/)
         expect(dataLineValue(fidcBox, 'CCB').length, `token_id shorter than 24 chars at n=${n}`).toBeLessThan(24)
       } else if (state.ccb === 'Pledged') {
-        expect(dataLineValue(fidcBox, 'CCB'), `FIDC CCB at n=${n}`).toBe('pledged')
+        expect(dataLineValue(fidcBox, 'CCB'), `FIDC CCB at n=${n}`).toBe('on hold')
       } else {
         expect(dataLineValue(fidcBox, 'CCB'), `FIDC CCB at n=${n}`).toBe('—')
       }
@@ -748,7 +791,7 @@ describe('the Phase 2 amounts come from formatAmount derived from reduce, not CO
 
     const h2Text = lane().querySelector('[data-arrow-text="h2"]')!
     const h3Text = lane().querySelector('[data-arrow-text="h3"]')!
-    expect(normalize(h2Text.textContent ?? '')).toBe('pledge · CCB locked')
+    expect(normalize(h2Text.textContent ?? '')).toBe('hold · CCB on hold')
     expect(normalize(h3Text.textContent ?? '')).toBe(`draw_down · R$ ${formatAmount(A)} · Lender’s commitment to FIDC`)
     expect(normalize(h3Text.textContent ?? '')).toBe('draw_down · R$ 8,800 · Lender’s commitment to FIDC')
 
@@ -766,7 +809,7 @@ describe('the Phase 2 amounts come from formatAmount derived from reduce, not CO
     const h6Text = lane().querySelector('[data-arrow-text="h6"]')!
     expect(normalize(h5Text.textContent ?? '')).toBe(`money transfer · R$ ${formatAmount(R)} · FIDC to Lender`)
     expect(normalize(h5Text.textContent ?? '')).toBe('money transfer · R$ 8,888 · FIDC to Lender')
-    expect(normalize(h6Text.textContent ?? '')).toBe('release_pledge · CCB to FIDC')
+    expect(normalize(h6Text.textContent ?? '')).toBe('redeem · CCB to FIDC')
   })
 })
 

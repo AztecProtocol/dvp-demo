@@ -149,7 +149,7 @@ describe('mounting the root component twice in one document', () => {
     expect(nowBarA().textContent).toContain('Step 5 / 10')
     expect(nowBarA().textContent).toContain('Advance received')
     expect(nowBarA().textContent).toContain('On-chain · Nested in pledge')
-    expect(nowBarA().textContent).toContain('CCB.pledge · Stablecoin.draw_down')
+    expect(nowBarA().textContent).toContain('CCB.hold · Stablecoin.draw_down')
     expect(nowBarA().textContent).toContain('T2 · Atomic')
     expect(logToggleOf(a.container).textContent).toBe('Show on-chain log (9)')
 

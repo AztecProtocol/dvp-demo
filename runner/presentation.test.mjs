@@ -37,11 +37,11 @@ test('the Lender receives the token ID only from the pledge, and sees no money o
   assert.equal(atThePledge.credit, 3120000);
   assert.equal(atThePledge.allowance, 0);
 });
-test('a pledge shows to the FIDC, the Lender and the CCB Authority, and to no other viewer', () => {
+test('an open loan shows to the FIDC, the Lender, the CCB Authority and the Lending Authority, and to no other viewer', () => {
   const pledged = { ...checkpoint, state: { ...checkpoint.state, ccb: 'Pledged' } };
-  for (const viewer of ['FIDC', 'Lender', 'CCB Authority'])
+  for (const viewer of ['FIDC', 'Lender', 'CCB Authority', 'Lending Authority'])
     assert.equal(present(pledged, 4, [viewer]).state.ccb, 'Pledged');
-  for (const viewer of ['Debtor', 'SCD', 'Stablecoin Authority', 'Lending Authority', 'Outsider'])
+  for (const viewer of ['Debtor', 'SCD', 'Stablecoin Authority', 'Outsider'])
     assert.equal(present(pledged, 4, [viewer]).state.ccb, 'None');
   assert.equal(present(pledged, 4, ['Debtor', 'SCD']).state.ccb, 'None');
 });
@@ -49,7 +49,7 @@ test('only the FIDC and the CCB Authority see that the FIDC holds the CCB', () =
   const held = { ...checkpoint, state: { ...checkpoint.state, ccb: 'FIDC' } };
   for (const viewer of ['FIDC', 'CCB Authority'])
     assert.equal(present(held, 6, [viewer]).state.ccb, 'FIDC');
-  for (const viewer of ['Debtor', 'SCD', 'Lender', 'Stablecoin Authority'])
+  for (const viewer of ['Debtor', 'SCD', 'Lender', 'Stablecoin Authority', 'Lending Authority'])
     assert.equal(present(held, 6, [viewer]).state.ccb, 'None');
 });
 test('the receipts of the pledge and the redeem show to the FIDC only', () => {

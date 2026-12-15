@@ -1,6 +1,6 @@
 import { useId, type CSSProperties, type ReactNode } from 'react'
 import { CONSTANTS, type DealAmounts, DEFAULT_VIEWERS, PARTIES, canSee, formatAmount, loanFee, type DomainState, type Party, type Viewer, type VisibilityItem } from './domain'
-import { LIT_BY_N, phaseOfStep, type OnchainArrowKey, type PhaseNumber, type StepNumber } from './onchainArrows'
+import { LIT_BY_N, isLendingPhase, phaseOfStep, type OnchainArrowKey, type PhaseNumber, type StepNumber } from './onchainArrows'
 import { displayToken } from './tokenDisplay'
 import { useFitScale } from './useFitScale'
 
@@ -14,6 +14,12 @@ const VIEWER_BUTTONS: readonly Viewer[] = [
   'Stablecoin Authority',
   'Lending Authority',
 ]
+
+const VIEWERS_OF_THE_LENDING_PHASE: readonly Viewer[] = ['Lender', 'Lending Authority']
+
+function viewerButtonsAtStep(n: number): readonly Viewer[] {
+  return isLendingPhase(n) ? VIEWER_BUTTONS : VIEWER_BUTTONS.filter((viewer) => !VIEWERS_OF_THE_LENDING_PHASE.includes(viewer))
+}
 
 function viewerButtonStyle(pressed: boolean): CSSProperties {
   return {
@@ -201,7 +207,7 @@ function labelWhenLit(key: OnchainArrowKey, amounts: DealAmounts): string {
     case 'h1':
       return 'pledge'
     case 'h2':
-      return 'pledge · CCB locked'
+      return 'hold · CCB on hold'
     case 'h3':
       return `draw_down · R$ ${formatAmount(amounts.A)} · Lender’s commitment to FIDC`
     case 'h4':
@@ -209,7 +215,7 @@ function labelWhenLit(key: OnchainArrowKey, amounts: DealAmounts): string {
     case 'h5':
       return `money transfer · R$ ${formatAmount(amounts.R)} · FIDC to Lender`
     case 'h6':
-      return 'release_pledge · CCB to FIDC'
+      return 'redeem · CCB to FIDC'
     case 'g7':
       return 'make_repayment'
     case 'g8':
@@ -258,21 +264,21 @@ const STATE_ITEMS_CHANGED_BY_LAST_STEP_BY_N: Record<number, ItemsChangedInABox> 
   },
   4: {},
   5: {
-    'CCB contract': ['ccbState:pledged', 'ccbState:holder:FIDC'],
+    'CCB contract': ['ccbState:onHold', 'ccbState:holder:FIDC'],
     'Lending contract': ['lendingState:loan'],
     'Stablecoin contract': ['stablecoinState:row:FIDC', 'stablecoinState:row:Lender'],
   },
   6: {},
   7: {
-    'CCB contract': ['ccbState:pledged', 'ccbState:holder:FIDC'],
+    'CCB contract': ['ccbState:onHold', 'ccbState:holder:FIDC'],
     'Lending contract': ['lendingState:loan'],
     'Stablecoin contract': ['stablecoinState:row:FIDC', 'stablecoinState:row:Lender'],
   },
   8: {},
-  9: { 'Stablecoin contract': ['stablecoinState:row:Debtor', 'stablecoinState:heldForBearer'] },
+  9: { 'Stablecoin contract': ['stablecoinState:row:Debtor'] },
   10: {
     'CCB contract': ['ccbState:holder:FIDC'],
-    'Stablecoin contract': ['stablecoinState:row:FIDC', 'stablecoinState:heldForBearer', 'stablecoinState:nullifiers'],
+    'Stablecoin contract': ['stablecoinState:row:FIDC', 'stablecoinState:nullifiers'],
   },
 }
 
@@ -325,8 +331,8 @@ function stablecoinRowItem(party: Party): VisibilityItem {
   return `stablecoinState:row:${party}`
 }
 
-const PLEDGED = 'pledged'
-const PLEDGED_FROM_FIDC_TO_LENDER = 'FIDC to Lender'
+const ON_HOLD = 'on hold'
+const ON_HOLD_FOR_THE_LENDING_CONTRACT = 'FIDC, for Lending'
 
 function holds(party: Party, state: DomainState): boolean {
   return party === 'FIDC' && state.ccb === 'FIDC'
@@ -336,19 +342,19 @@ function ccbLineFor(party: Party, state: DomainState): string {
   return holds(party, state) ? displayToken(state) : EM_DASH
 }
 
-function isPledgedBy(party: Party, state: DomainState): boolean {
+function isOnHoldFor(party: Party, state: DomainState): boolean {
   return party === 'FIDC' && state.ccb === 'Pledged'
 }
 
 function ccbLineOfThePartyBox(party: Party, state: DomainState): string {
-  return isPledgedBy(party, state) ? PLEDGED : ccbLineFor(party, state)
+  return isOnHoldFor(party, state) ? ON_HOLD : ccbLineFor(party, state)
 }
 
-function pledgedValue(state: DomainState): string {
-  return state.ccb === 'Pledged' ? PLEDGED_FROM_FIDC_TO_LENDER : EM_DASH
+function onHoldValue(state: DomainState): string {
+  return state.ccb === 'Pledged' ? ON_HOLD_FOR_THE_LENDING_CONTRACT : EM_DASH
 }
 
-function pledgedChange(state: DomainState, previous: DomainState | null | undefined): ChangeDir {
+function onHoldChange(state: DomainState, previous: DomainState | null | undefined): ChangeDir {
   if (!previous) return undefined
   const now = state.ccb === 'Pledged'
   const before = previous.ccb === 'Pledged'
@@ -622,6 +628,11 @@ export interface StateBoxProps {
   previous?: DomainState | null
   highlighted: boolean
   viewerSelection?: readonly Viewer[]
+  showsTheLender?: boolean
+}
+
+function partiesWithARow(showsTheLender: boolean): readonly Party[] {
+  return showsTheLender ? PARTIES : PARTIES.filter((party) => party !== 'Lender')
 }
 
 const CCB_BOX_RECT = PLACEHOLDER_RECTS['CCB contract']
@@ -656,7 +667,7 @@ export function LendingStateBox({
       data-highlight={highlighted ? 'true' : undefined}
       style={stateBoxStyle(LENDING_BOX_RECT, highlighted)}
     >
-      <span style={stateBoxTitleStyle}>Lending contract state</span>
+      <span style={stateBoxTitleStyle}>Lender Loan Terms</span>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
         {rows.map((row) => (
           <div key={row.key} data-lending-row={row.key} style={ccbRowStyle}>
@@ -669,23 +680,23 @@ export function LendingStateBox({
   )
 }
 
-export function CCBStateBox({ state, previous, highlighted, viewerSelection = DEFAULT_VIEWERS }: StateBoxProps) {
+export function CCBStateBox({ state, previous, highlighted, viewerSelection = DEFAULT_VIEWERS, showsTheLender = true }: StateBoxProps) {
   const rows: Array<{
-    key: 'tokenId' | Party | 'pledged' | 'nullifiers'
+    key: 'tokenId' | Party | 'onHold' | 'nullifiers'
     label: string
     value: string
     dir: ChangeDir
     item: VisibilityItem
   }> = [
     { key: 'tokenId', label: 'token_id', value: tokenIdValue(state), dir: tokenIdChange(state, previous), item: 'ccbState:tokenId' },
-    ...PARTIES.map((party) => ({
+    ...partiesWithARow(showsTheLender).map((party) => ({
       key: party,
       label: party,
       value: ccbLineFor(party, state),
       dir: holderChange(party, state, previous),
       item: ccbHolderItem(party),
     })),
-    { key: 'pledged', label: 'Pledged', value: pledgedValue(state), dir: pledgedChange(state, previous), item: 'ccbState:pledged' },
+    { key: 'onHold', label: 'On hold', value: onHoldValue(state), dir: onHoldChange(state, previous), item: 'ccbState:onHold' },
     { key: 'nullifiers', label: 'Nullifiers', value: ccbNullifiersValue(state), dir: ccbNullifiersChange(state, previous), item: 'ccbState:nullifiers' },
   ]
   return (
@@ -714,8 +725,7 @@ export function CCBStateBox({ state, previous, highlighted, viewerSelection = DE
 const TABLE_LABEL_W = 50
 const TABLE_VALUE_W = 94
 
-export function StablecoinStateBox({ state, previous, highlighted, viewerSelection = DEFAULT_VIEWERS }: StateBoxProps) {
-  const heldVisible = canSee(viewerSelection, 'stablecoinState:heldForBearer')
+export function StablecoinStateBox({ state, previous, highlighted, viewerSelection = DEFAULT_VIEWERS, showsTheLender = true }: StateBoxProps) {
   const nullifiersVisible = canSee(viewerSelection, 'stablecoinState:nullifiers')
 
   return (
@@ -734,7 +744,7 @@ export function StablecoinStateBox({ state, previous, highlighted, viewerSelecti
           <span style={{ width: TABLE_VALUE_W, textAlign: 'right' }}>Pending</span>
         </div>
 
-        {PARTIES.map((party) => {
+        {partiesWithARow(showsTheLender).map((party) => {
           const visible = canSee(viewerSelection, stablecoinRowItem(party))
           const pending = pendingOf(party, state)
           return (
@@ -772,16 +782,6 @@ export function StablecoinStateBox({ state, previous, highlighted, viewerSelecti
             </div>
           )
         })}
-      </div>
-
-      <div data-stablecoin-row="heldForBearer" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', fontSize: 12, gap: 8 }}>
-        <span style={{ color: '#b4b0e8', whiteSpace: 'nowrap' }}>Held for bearer</span>
-        <MoneyCell
-          cellKey="heldForBearer:balance"
-          value={state.held}
-          previousValue={previous ? previous.held : previous}
-          masked={!heldVisible}
-        />
       </div>
 
       <div data-stablecoin-row="nullifiers" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', fontSize: 12, gap: 8 }}>
@@ -878,7 +878,7 @@ function PartyBox({
   viewerSelection: readonly Viewer[]
 }) {
   const balanceVisible = canSee(viewerSelection, stablecoinRowItem(box))
-  const ccbVisible = canSee(viewerSelection, isPledgedBy(box, state) ? 'ccbState:pledged' : ccbHolderItem(box))
+  const ccbVisible = canSee(viewerSelection, isOnHoldFor(box, state) ? 'ccbState:onHold' : ccbHolderItem(box))
   return (
     <>
       <span style={{ fontSize: 11, letterSpacing: '0.08em', textTransform: 'uppercase', color: '#b4b0e8' }}>{role}</span>
@@ -1034,6 +1034,7 @@ export default function OnchainFlowLane({
   const stateBoxHighlighted = stateBoxesWithAVisibleChange(stepNumber, viewerSelection)
   const phaseArrows = phaseArrowsForN(stepNumber)
   const greySet = showFullRoute ? phaseArrows.filter((k) => !litSet.includes(k)) : []
+  const showsTheLenderAndTheLoan = isLendingPhase(stepNumber)
 
   return (
     <section
@@ -1136,18 +1137,22 @@ export default function OnchainFlowLane({
             viewerSelection={viewerSelection}
           />
         </OnchainBox>
-        <OnchainBox box="Lender" highlighted={highlighted.has('Lender')}>
-          <PartyBox box="Lender" role="Party" state={state} viewerSelection={viewerSelection} />
-        </OnchainBox>
+        {showsTheLenderAndTheLoan && (
+          <OnchainBox box="Lender" highlighted={highlighted.has('Lender')}>
+            <PartyBox box="Lender" role="Party" state={state} viewerSelection={viewerSelection} />
+          </OnchainBox>
+        )}
         <OnchainBox box="CCB contract" highlighted={highlighted.has('CCB contract')}>
           <ContractBox role="MultiToken" name="CCB contract" />
         </OnchainBox>
         <OnchainBox box="Settlement contract" highlighted={highlighted.has('Settlement contract')}>
           <ContractBox role="Contract" name="Settlement contract" />
         </OnchainBox>
-        <OnchainBox box="Lending contract" highlighted={highlighted.has('Lending contract')}>
-          <ContractBox role="Contract" name="Lending contract" />
-        </OnchainBox>
+        {showsTheLenderAndTheLoan && (
+          <OnchainBox box="Lending contract" highlighted={highlighted.has('Lending contract')}>
+            <ContractBox role="Contract" name="Lending contract" />
+          </OnchainBox>
+        )}
         <OnchainBox box="Stablecoin contract" highlighted={highlighted.has('Stablecoin contract')}>
           <ContractBox role="Token" name="Stablecoin contract" />
         </OnchainBox>
@@ -1157,19 +1162,23 @@ export default function OnchainFlowLane({
           previous={previousState}
           highlighted={stateBoxHighlighted.has('CCB contract')}
           viewerSelection={viewerSelection}
+          showsTheLender={showsTheLenderAndTheLoan}
         />
-        <LendingStateBox
-          state={state}
-          previous={previousState}
-          highlighted={stateBoxHighlighted.has('Lending contract')}
-          amounts={amounts}
-          viewerSelection={viewerSelection}
-        />
+        {showsTheLenderAndTheLoan && (
+          <LendingStateBox
+            state={state}
+            previous={previousState}
+            highlighted={stateBoxHighlighted.has('Lending contract')}
+            amounts={amounts}
+            viewerSelection={viewerSelection}
+          />
+        )}
         <StablecoinStateBox
           state={state}
           previous={previousState}
           highlighted={stateBoxHighlighted.has('Stablecoin contract')}
           viewerSelection={viewerSelection}
+          showsTheLender={showsTheLenderAndTheLoan}
         />
 
         {ARROW_KEYS.filter((key) => litSet.includes(key)).map((key) => {
@@ -1225,7 +1234,7 @@ export default function OnchainFlowLane({
           <span id={viewableByLabelId} style={{ fontSize: 12, fontWeight: 600, color: '#eeedff', marginRight: 4 }}>
             Viewable by
           </span>
-          {VIEWER_BUTTONS.map((viewer) => {
+          {viewerButtonsAtStep(stepNumber).map((viewer) => {
             const pressed = viewerSelection.includes(viewer)
             return (
               <button

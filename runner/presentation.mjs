@@ -36,7 +36,8 @@ export function present({ state, receipt }, stage, viewers) {
   );
   const ccb = visible('ccbState:holder:FIDC')
     ? state.ccb
-    : state.ccb === 'Pledged' && visible('ccbState:pledged')
+    : state.ccb === 'Pledged' &&
+        (visible('ccbState:onHold') || visible('lendingState:loan'))
       ? 'Pledged'
       : 'None';
   return {

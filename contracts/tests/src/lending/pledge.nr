@@ -1,12 +1,12 @@
 use crate::events::{private_events_received_by, was_received};
 use crate::lending::utils::{
-    self, advance, ccb_of, commitment_left, fidc_money_after_origination, lender_commitment, money_of, pledged,
+    self, advance, ccb_of, commitment_left, fidc_money_after_origination, lender_commitment, money_of, held,
     sign_and_pledge, sign_and_pledge_as,
 };
 use crate::settlement::utils::{mature, repay, repayment_amount, sign_and_settle_maturity};
 use aztec::test::helpers::test_environment::PrivateContextOptions;
-use ccb::CCB::{self, Pledged};
-use lending::terms::limit_to_before_maturity;
+use ccb::CCB::{self, Held};
+use lending::{Lending::Pledged, terms::limit_to_before_maturity};
 use stablecoin::{pending_note::compute_lock, Stablecoin};
 
 #[test]
@@ -16,7 +16,7 @@ unconstrained fn the_fidc_pledges_the_whole_ccb_and_receives_the_advance() {
     sign_and_pledge(env, pledge);
 
     assert_eq(ccb_of(env, pledge, pledge.deal.fidc), 0);
-    assert_eq(pledged(env, pledge), repayment_amount);
+    assert_eq(held(env, pledge), repayment_amount);
     assert_eq(money_of(env, pledge, pledge.deal.fidc), fidc_money_after_origination + 80_000);
 }
 
@@ -51,7 +51,7 @@ unconstrained fn a_second_pledge_draws_from_what_is_left_of_the_commitment() {
 
     assert_eq(commitment_left(env, pledge), 200_000 - 2 * 80_000);
     assert_eq(
-        env.execute_utility(CCB::at(pledge.deal.ccb).pledged_amount(pledge.deal.fidc, second.loan.token_id())),
+        env.execute_utility(CCB::at(pledge.deal.ccb).held_amount(pledge.deal.fidc, second.loan.token_id())),
         repayment_amount,
     );
 }
@@ -76,7 +76,7 @@ unconstrained fn a_pledge_fails_when_the_commitment_does_not_cover_the_advance()
 }
 
 #[test]
-unconstrained fn the_lender_and_the_regulator_are_sent_the_loan_terms() {
+unconstrained fn the_lender_is_sent_the_loan_terms_and_the_lending_authority_is_not() {
     let (env, pledge) = utils::setup_with_a_commitment();
     let loan = pledge.terms().loan;
 
@@ -85,18 +85,37 @@ unconstrained fn the_lender_and_the_regulator_are_sent_the_loan_terms() {
     let sent = Pledged {
         pledger: pledge.deal.fidc,
         lender: pledge.lender,
+        ccb: pledge.deal.ccb,
         debtor: loan.debtor,
         money: loan.money,
         repayment_amount: loan.repayment_amount,
         maturity: loan.maturity,
         salt: loan.salt,
     };
-    let to_the_lender = private_events_received_by::<Pledged>(pledge.deal.ccb, pledge.lender);
-    let to_the_regulator = private_events_received_by::<Pledged>(pledge.deal.ccb, pledge.deal.regulator);
+    let to_the_lender = private_events_received_by::<Pledged>(pledge.lending, pledge.lender);
     assert_eq(to_the_lender.len(), 1);
     assert(was_received(to_the_lender, sent));
+    assert_eq(private_events_received_by::<Pledged>(pledge.lending, pledge.lending_authority).len(), 0);
+}
+
+#[test]
+unconstrained fn the_regulator_of_the_ccb_contract_is_told_of_a_hold_and_not_of_the_lender_or_of_the_terms() {
+    let (env, pledge) = utils::setup_with_a_commitment();
+
+    sign_and_pledge(env, pledge);
+
+    let sent = Held {
+        holder: pledge.deal.fidc,
+        custodian: pledge.lending,
+        id: pledge.token_id(),
+        amount: repayment_amount,
+        lock: pledge.hold_lock(),
+    };
+    let to_the_regulator = private_events_received_by::<Held>(pledge.deal.ccb, pledge.deal.regulator);
     assert_eq(to_the_regulator.len(), 1);
     assert(was_received(to_the_regulator, sent));
+    assert_eq(private_events_received_by::<Pledged>(pledge.lending, pledge.deal.regulator).len(), 0);
+    assert_eq(private_events_received_by::<Held>(pledge.deal.ccb, pledge.lender).len(), 0);
 }
 
 #[test]
@@ -105,8 +124,10 @@ unconstrained fn the_debtor_and_the_scd_are_sent_nothing_of_a_pledge() {
 
     sign_and_pledge(env, pledge);
 
-    assert_eq(private_events_received_by::<Pledged>(pledge.deal.ccb, pledge.deal.debtor).len(), 0);
-    assert_eq(private_events_received_by::<Pledged>(pledge.deal.ccb, pledge.deal.scd).len(), 0);
+    assert_eq(private_events_received_by::<Pledged>(pledge.lending, pledge.deal.debtor).len(), 0);
+    assert_eq(private_events_received_by::<Pledged>(pledge.lending, pledge.deal.scd).len(), 0);
+    assert_eq(private_events_received_by::<Held>(pledge.deal.ccb, pledge.deal.debtor).len(), 0);
+    assert_eq(private_events_received_by::<Held>(pledge.deal.ccb, pledge.deal.scd).len(), 0);
 }
 
 #[test(should_fail_with = "Balance too low")]
@@ -267,6 +288,23 @@ unconstrained fn a_ccb_cannot_be_pledged_to_a_lender_that_is_not_registered_in_t
     let ccb = CCB::at(pledge.deal.ccb);
     let id = env.execute_utility(ccb.get_registration_id(pledge.lender));
     env.execute_utility(ccb.remember_registration_id(pledge.lender, id));
+
+    sign_and_pledge(env, pledge);
+}
+
+#[test(should_fail_with = "Not an approved custodian")]
+unconstrained fn a_ccb_cannot_be_pledged_before_the_regulator_of_the_ccb_contract_approves_the_lending_contract() {
+    let (env, pledge) = utils::setup_with_a_lending_contract_that_is_no_custodian();
+    crate::settlement::utils::register_in_ccb(env, pledge.deal, pledge.lender);
+    utils::commit(env, pledge, pledge.commitment_lock());
+
+    sign_and_pledge(env, pledge);
+}
+
+#[test(should_fail_with = "Not an approved custodian")]
+unconstrained fn a_ccb_cannot_be_pledged_after_the_approval_of_the_lending_contract_is_revoked() {
+    let (env, pledge) = utils::setup_with_a_commitment();
+    utils::revoke_as_custodian(env, pledge);
 
     sign_and_pledge(env, pledge);
 }

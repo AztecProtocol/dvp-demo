@@ -1,5 +1,5 @@
+pub mod hold_note;
 pub mod loan_terms;
-pub mod pledge_note;
 
 use aztec::macros::{aztec, AztecConfig};
 
@@ -18,6 +18,7 @@ pub contract CCB {
     };
     use compliance::{
         balance::BalanceSet,
+        custody,
         freeze::{FreezeStatus, FrozenAccounts},
         freeze_policy,
         nullifiers,
@@ -25,8 +26,8 @@ pub contract CCB {
         regulation::{self, RegulatorKeys},
     };
     use compressed_string::FieldCompressedString;
+    use crate::hold_note::{compute_hold_lock, HoldNotes};
     use crate::loan_terms::{compute_approval_marker, compute_minted_nullifier, LoanTerms};
-    use crate::pledge_note::{compute_pledge_lock, PledgeNotes};
 
     global INITIAL_TRANSFER_CALL_MAX_NOTES: u32 = 2;
     global RECURSIVE_TRANSFER_CALL_MAX_NOTES: u32 = 8;
@@ -64,27 +65,25 @@ pub contract CCB {
         pub token_id: Field,
     }
 
-    /// @notice A pledge of a whole CCB. Sent privately to the lender and to the Regulator. It carries the five
-    ///         values behind the token id, so that the lender can claim the repayment if it takes the CCB.
+    /// @notice A hold on units of one token id, with the custodian that made it. Sent privately to the Regulator.
+    ///         It does not say why the units are held. The custodian keeps the terms.
     #[event]
-    pub struct Pledged {
-        pub pledger: AztecAddress,
-        pub lender: AztecAddress,
-        pub debtor: AztecAddress,
-        pub money: AztecAddress,
-        pub repayment_amount: u128,
-        pub maturity: u64,
-        pub salt: Field,
+    pub struct Held {
+        pub holder: AztecAddress,
+        pub custodian: AztecAddress,
+        pub id: Field,
+        pub amount: u128,
+        pub lock: Field,
     }
 
-    /// @notice The release of a pledged CCB to `to`. Sent privately to the Regulator.
+    /// @notice The end of a hold, with the address that received the units. Sent privately to the Regulator.
     #[event]
-    pub struct PledgeReleased {
-        pub pledger: AztecAddress,
-        pub lender: AztecAddress,
+    pub struct HoldRedeemed {
+        pub holder: AztecAddress,
         pub to: AztecAddress,
         pub id: Field,
         pub amount: u128,
+        pub lock: Field,
     }
 
     #[storage]
@@ -94,7 +93,7 @@ pub contract CCB {
         private_balances: Owned<BalanceSet<Context>, Context>,
         freeze_status: Owned<FreezeStatus<Context>, Context>,
         frozen_accounts: FrozenAccounts<Context>,
-        pledges: Owned<PledgeNotes<Context>, Context>,
+        holds: Owned<HoldNotes<Context>, Context>,
     }
 
     /// @notice Initializes the multi-token. It has no minter: each CCB is minted once, after its Debtor approves.
@@ -458,139 +457,156 @@ pub contract CCB {
         self.internal._report_to_regulator(from, AztecAddress::zero(), id, amount, regulator);
     }
 
-    /// @notice Pledges the whole CCB of `loan` to `lender`. The CCB leaves the private balance of `from` and is in
-    ///         nobody's balance until `release_pledge`.
-    /// @dev Fails unless `from` is registered and not Frozen and holds all the units of the CCB, unless `lender`
-    ///      is registered, and unless the contract and the token id are active. This wallet must know the
-    ///      registration id of `lender` (see `remember_registration_id`). Creates a Pledge Note under the lock of
-    ///      the caller and `terms_hash`, so only the caller can release it. Through a lending contract the caller is
-    ///      that contract. A holder that calls this directly is its own releaser. Sends the Pledge Note to `from`,
-    ///      to `lender` and to the Regulator, and `Pledged` to `lender` and to the Regulator.
-    /// @param from The holder of the CCB
-    /// @param lender The only address, other than `from`, that the CCB can be released to
-    /// @param loan The five values behind the token id
-    /// @param terms_hash The hash of the terms of the pledge, which this contract cannot interpret
+    /// @notice Approves a custodian, which can then put tokens on hold. Only the Regulator can call this.
+    /// @dev A custodian needs no keys and no registration, so a contract can be one. It never has a balance. Fails
+    ///      for a custodian that is approved already. The approval is not a secret: anybody who knows the address
+    ///      of a custodian can ask a node whether it is approved.
+    /// @param custodian The address to approve, usually a contract
+    #[external("private")]
+    fn approve_custodian(custodian: AztecAddress) {
+        custody::set_approved(self.context, custodian, true);
+    }
+
+    /// @notice Revokes the approval of a custodian, which can then make no new hold. Only the Regulator can call
+    ///         this.
+    /// @dev It races with a `hold` that was proved before it, which can still be included until it expires,
+    ///      `MOVEMENT_LIFETIME` after its anchor block. The custodian can still redeem the holds that it made. The
+    ///      Regulator ends those with `force_redeem`. Fails for a custodian that is not approved.
+    /// @param custodian The address to revoke
+    #[external("private")]
+    fn revoke_custodian(custodian: AztecAddress) {
+        custody::set_approved(self.context, custodian, false);
+    }
+
+    /// @notice Returns whether an address is an approved custodian, as the node of this wallet answers
+    /// @param custodian The address to query
+    /// @return Whether the Regulator approved the address and has not revoked it
+    #[external("utility")]
+    unconstrained fn is_custodian(custodian: AztecAddress) -> bool {
+        custody::is_approved(custodian)
+    }
+
+    /// @notice Puts `amount` units of `id` on hold. The units leave the private balance of `from` and are in
+    ///         nobody's balance until `redeem`.
+    /// @dev The caller is the custodian of the hold. Fails unless the Regulator approved the caller as a custodian,
+    ///      unless `from` is registered and not Frozen and holds the units, unless `counterparty` is registered,
+    ///      and unless the contract and the token id are active. This wallet must know the registration id of
+    ///      `counterparty` (see `remember_registration_id`). Creates a Hold Note under the lock of the caller and
+    ///      `terms_hash`, so only the caller can redeem it. This contract does not know why the units are held:
+    ///      the custodian keeps the terms and decides who receives the units. Sends the Hold Note to `from`, to
+    ///      `counterparty` and to the Regulator, and `Held` to the Regulator. Neither names `counterparty`.
+    /// @param from The holder of the units
+    /// @param id The token id of the units
+    /// @param amount The number of units to hold
+    /// @param terms_hash The hash of the custodian's terms for this hold, which this contract cannot interpret
+    /// @param counterparty A second account whose wallet needs the Hold Note, to redeem it through the custodian
     /// @param _nonce The nonce used for authwitness
     #[authorize_once("from", "_nonce")]
     #[external("private")]
-    fn pledge(from: AztecAddress, lender: AztecAddress, loan: LoanTerms, terms_hash: Field, _nonce: Field) {
-        let id = loan.token_id();
-        self.internal._check_freeze_policy(Option::some(id));
-        let regulator = regulation::keys(self.context).read().address;
-        self.storage.freeze_status.at(from).spend_and_renew(regulator);
-        let _ = registration::assert_registered(self.context, regulator, lender);
-
-        self.internal._decrease_private_balance(from, id, loan.repayment_amount, regulator);
-
-        let lock = compute_pledge_lock(self.msg_sender(), terms_hash);
-        let pledge_note = self.storage.pledges.at(from).add(lender, id, loan.repayment_amount, lock);
-        pledge_note.deliver(MessageDelivery::onchain_constrained());
-        pledge_note.deliver_to(lender, MessageDelivery::onchain_constrained());
-        pledge_note.deliver_to(regulator, MessageDelivery::onchain_constrained());
-
-        let pledged = self.emit(Pledged {
-            pledger: from,
-            lender,
-            debtor: loan.debtor,
-            money: loan.money,
-            repayment_amount: loan.repayment_amount,
-            maturity: loan.maturity,
-            salt: loan.salt,
-        });
-        pledged.deliver_to(lender, MessageDelivery::onchain_constrained());
-        pledged.deliver_to(regulator, MessageDelivery::onchain_constrained());
-    }
-
-    /// @notice Releases a pledged CCB to `to`, which is its pledger or its lender.
-    /// @dev Succeeds only when the caller and `terms_hash` together give the lock of the Pledge Note. A different
-    ///      caller, or the right caller with different terms, finds no Pledge Note. There is no other check on the
-    ///      caller, and no account freeze check. Fails unless `to` is registered, and unless the contract and the
-    ///      token id are active. Sends the Regulator the parties, the token id and the amount.
-    /// @param pledger The address that pledged the CCB
-    /// @param lender The lender that the Pledge Note names
-    /// @param to The address that receives the CCB: `pledger` or `lender`
-    /// @param id The token id of the CCB
-    /// @param amount The number of units that were pledged
-    /// @param terms_hash The hash of the terms of the pledge, as the caller presents it
-    #[external("private")]
-    fn release_pledge(
-        pledger: AztecAddress,
-        lender: AztecAddress,
-        to: AztecAddress,
+    fn hold(
+        from: AztecAddress,
         id: Field,
         amount: u128,
         terms_hash: Field,
+        counterparty: AztecAddress,
+        _nonce: Field,
     ) {
         self.internal._check_freeze_policy(Option::some(id));
-        assert((to == pledger) | (to == lender), "A pledged CCB goes to its pledger or to its lender");
+        let custodian = self.msg_sender();
+        custody::assert_approved(self.context, custodian);
         let regulator = regulation::keys(self.context).read().address;
-        let lock = compute_pledge_lock(self.msg_sender(), terms_hash);
+        self.storage.freeze_status.at(from).spend_and_renew(regulator);
+        let _ = registration::assert_registered(self.context, regulator, counterparty);
 
-        self.internal._release_pledge(pledger, lender, to, id, amount, lock, regulator);
+        self.internal._decrease_private_balance(from, id, amount, regulator);
+
+        let lock = compute_hold_lock(custodian, terms_hash);
+        let hold_note = self.storage.holds.at(from).add(id, amount, lock);
+        hold_note.deliver(MessageDelivery::onchain_constrained());
+        hold_note.deliver_to(counterparty, MessageDelivery::onchain_constrained());
+        hold_note.deliver_to(regulator, MessageDelivery::onchain_constrained());
+
+        self.emit(Held { holder: from, custodian, id, amount, lock }).deliver_to(
+            regulator,
+            MessageDelivery::onchain_constrained(),
+        );
     }
 
-    /// @notice Releases a pledged CCB under any lock to `to`. Only the Regulator can call this.
-    /// @dev Needs nothing from the address that the lock names, and takes the lock itself, not the terms. Works
-    ///      whether or not `pledger` is Frozen. `force_transfer` does not reach a pledged CCB, because it is in no
-    ///      balance. Fails unless `to` is registered, and unless the contract and the token id are active.
-    /// @param pledger The address that pledged the CCB
-    /// @param lender The lender that the Pledge Note names
-    /// @param to The address that receives the CCB
-    /// @param id The token id of the CCB
-    /// @param amount The number of units that were pledged
-    /// @param lock The lock of the Pledge Note
+    /// @notice Ends a hold. Its units go to the private balance of `to`.
+    /// @dev The caller is the custodian of the hold. Succeeds only when the caller and `terms_hash` together give
+    ///      the lock of the Hold Note. A different caller, or the right caller with different terms, finds no Hold
+    ///      Note. There is no other check on the caller: the custodian decides who receives the units, and a
+    ///      custodian whose approval was revoked can still redeem the holds that it made. There is no account
+    ///      freeze check. Fails unless `to` is registered, and unless the contract and the token id are active.
+    ///      Sends `HoldRedeemed` to the Regulator.
+    /// @param holder The address whose units are on hold
+    /// @param to The address that receives the units
+    /// @param id The token id of the units
+    /// @param amount The number of units that are on hold
+    /// @param terms_hash The hash of the custodian's terms for this hold, as the caller presents it
     #[external("private")]
-    fn force_release_pledge(
-        pledger: AztecAddress,
-        lender: AztecAddress,
-        to: AztecAddress,
-        id: Field,
-        amount: u128,
-        lock: Field,
-    ) {
+    fn redeem(holder: AztecAddress, to: AztecAddress, id: Field, amount: u128, terms_hash: Field) {
+        self.internal._check_freeze_policy(Option::some(id));
+        let regulator = regulation::keys(self.context).read().address;
+        let lock = compute_hold_lock(self.msg_sender(), terms_hash);
+
+        self.internal._redeem(holder, to, id, amount, lock, regulator);
+    }
+
+    /// @notice Ends a hold under any lock. Its units go to the private balance of `to`. Only the Regulator can call
+    ///         this.
+    /// @dev Needs nothing from the custodian that the lock names, and takes the lock itself, not the terms. Works
+    ///      whether or not `holder` is Frozen. `force_transfer` does not reach units on hold, because they are in
+    ///      no balance. Fails unless `to` is registered, and unless the contract and the token id are active.
+    /// @param holder The address whose units are on hold
+    /// @param to The address that receives the units
+    /// @param id The token id of the units
+    /// @param amount The number of units that are on hold
+    /// @param lock The lock of the Hold Note
+    #[external("private")]
+    fn force_redeem(holder: AztecAddress, to: AztecAddress, id: Field, amount: u128, lock: Field) {
         self.internal._check_freeze_policy(Option::some(id));
         let regulator = regulation::assert_caller_is_regulator(self.context);
 
-        self.internal._release_pledge(pledger, lender, to, id, amount, lock, regulator);
+        self.internal._redeem(holder, to, id, amount, lock, regulator);
     }
 
     #[internal("private")]
-    fn _release_pledge(
-        pledger: AztecAddress,
-        lender: AztecAddress,
+    fn _redeem(
+        holder: AztecAddress,
         to: AztecAddress,
         id: Field,
         amount: u128,
         lock: Field,
         regulator: AztecAddress,
     ) {
-        self.storage.pledges.at(pledger).spend(lender, id, amount, lock);
+        self.storage.holds.at(holder).spend(id, amount, lock);
 
         self.internal._increase_private_balance(to, id, amount, regulator);
 
-        self.emit(PledgeReleased { pledger, lender, to, id, amount }).deliver_to(
+        self.emit(HoldRedeemed { holder, to, id, amount, lock }).deliver_to(
             regulator,
             MessageDelivery::onchain_constrained(),
         );
     }
 
-    /// @notice Returns the number of units of `id` that `pledger` has pledged, as far as this wallet can tell
-    /// @dev Only the wallets of the pledger, of the lender and of the Regulator are sent the Pledge Notes.
-    /// @param pledger The address that pledged
+    /// @notice Returns the number of units of `id` that `holder` has on hold, as far as this wallet can tell
+    /// @dev Only the wallets of the holder, of the counterparty and of the Regulator are sent the Hold Notes.
+    /// @param holder The address whose units are on hold
     /// @param id The token id to query
-    /// @return The pledged units
+    /// @return The units on hold
     #[external("utility")]
-    unconstrained fn pledged_amount(pledger: AztecAddress, id: Field) -> u128 {
-        self.storage.pledges.at(pledger).amount_of(id)
+    unconstrained fn held_amount(holder: AztecAddress, id: Field) -> u128 {
+        self.storage.holds.at(holder).amount_of(id)
     }
 
-    /// @notice Returns the lock of a Pledge Note that `releaser` made with `terms_hash`
-    /// @param releaser The address that called `pledge`
-    /// @param terms_hash The hash of the terms of the pledge
-    /// @return The lock, as `force_release_pledge` takes it
+    /// @notice Returns the lock of a Hold Note that `custodian` made with `terms_hash`
+    /// @param custodian The address that called `hold`
+    /// @param terms_hash The hash of the custodian's terms for the hold
+    /// @return The lock, as `force_redeem` takes it
     #[external("utility")]
-    unconstrained fn pledge_lock_for(releaser: AztecAddress, terms_hash: Field) -> Field {
-        compute_pledge_lock(releaser, terms_hash)
+    unconstrained fn hold_lock_for(custodian: AztecAddress, terms_hash: Field) -> Field {
+        compute_hold_lock(custodian, terms_hash)
     }
 
     /// @notice Cancels a private authentication witness the caller previously granted

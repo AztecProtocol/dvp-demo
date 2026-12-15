@@ -4,7 +4,7 @@ use aztec::{
     protocol::address::AztecAddress,
     test::helpers::{authwit::add_private_authwit_from_call, test_environment::TestEnvironment},
 };
-use ccb::{CCB, pledge_note::compute_pledge_lock};
+use ccb::{CCB, hold_note::compute_hold_lock};
 use lending::{Lending, loan_note::Loan, terms::{lending_criteria, PledgeTerms}};
 use settlement::terms::OriginationTerms;
 use stablecoin::{pending_note::compute_lock, Stablecoin};
@@ -31,8 +31,8 @@ impl Pledge {
         compute_lock(self.lending, self.terms().criteria(fee))
     }
 
-    pub fn pledge_lock(self) -> Field {
-        compute_pledge_lock(self.lending, self.terms().pledge_hash_for_the_advance(fee))
+    pub fn hold_lock(self) -> Field {
+        compute_hold_lock(self.lending, self.terms().pledge_hash_for_the_advance(fee))
     }
 
     pub fn token_id(self) -> Field {
@@ -53,6 +53,20 @@ pub unconstrained fn setup_without_a_commitment() -> (TestEnvironment, Pledge) {
 }
 
 pub unconstrained fn setup_with_a_lender_outside_the_ccb_contract() -> (TestEnvironment, Pledge) {
+    let (env, pledge) = setup_with_a_lending_contract_that_is_no_custodian();
+    approve_as_custodian(env, pledge);
+    (env, pledge)
+}
+
+pub unconstrained fn approve_as_custodian(env: TestEnvironment, pledge: Pledge) {
+    env.call_private(pledge.deal.regulator, CCB::at(pledge.deal.ccb).approve_custodian(pledge.lending));
+}
+
+pub unconstrained fn revoke_as_custodian(env: TestEnvironment, pledge: Pledge) {
+    env.call_private(pledge.deal.regulator, CCB::at(pledge.deal.ccb).revoke_custodian(pledge.lending));
+}
+
+pub unconstrained fn setup_with_a_lending_contract_that_is_no_custodian() -> (TestEnvironment, Pledge) {
     let (mut env, deal) = deals::setup();
     let lender = env.create_contract_account();
     let lending_authority = env.create_contract_account();
@@ -104,11 +118,12 @@ pub unconstrained fn sign_and_pledge_for_a_fee(
         env,
         pledger,
         pledge.lending,
-        CCB::at(terms.ccb).pledge(
+        CCB::at(terms.ccb).hold(
             pledger,
-            terms.lender,
-            terms.loan,
+            terms.loan.token_id(),
+            terms.loan.repayment_amount,
             terms.pledge_hash_for_the_advance(loan_fee),
+            terms.lender,
             nonce,
         ),
     );
@@ -168,8 +183,8 @@ pub unconstrained fn claim_collateral_as(
     env.call_private(caller, Lending::at(pledge.lending).claim_collateral(terms, pledge.deal.fidc));
 }
 
-pub unconstrained fn pledged(env: TestEnvironment, pledge: Pledge) -> u128 {
-    env.execute_utility(CCB::at(pledge.deal.ccb).pledged_amount(pledge.deal.fidc, pledge.token_id()))
+pub unconstrained fn held(env: TestEnvironment, pledge: Pledge) -> u128 {
+    env.execute_utility(CCB::at(pledge.deal.ccb).held_amount(pledge.deal.fidc, pledge.token_id()))
 }
 
 pub unconstrained fn commitment_left(env: TestEnvironment, pledge: Pledge) -> u128 {

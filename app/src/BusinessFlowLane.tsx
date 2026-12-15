@@ -1,6 +1,6 @@
 import { useId } from 'react'
 import { CONSTANTS, type DealAmounts, formatAmount } from './domain'
-import { phaseOfStep, type PhaseNumber, type StepNumber } from './onchainArrows'
+import { isLendingPhase, phaseOfStep, type PhaseNumber, type StepNumber } from './onchainArrows'
 import { useFitScale } from './useFitScale'
 
 export type BusinessArrowKey =
@@ -112,6 +112,10 @@ const SMALLEST_SCALE = 0.65
 const ARROW_KEYS = Object.keys(ARROWS) as BusinessArrowKey[]
 
 const BOX_KEYS: BusinessBoxKey[] = ['Debtor', 'SCD', 'FIDC', 'Lender', 'CCB Registry']
+
+function boxesShownAtStep(n: number): BusinessBoxKey[] {
+  return isLendingPhase(n) ? BOX_KEYS : BOX_KEYS.filter((box) => box !== 'Lender')
+}
 
 const BOX_RECTS: Record<BusinessBoxKey, Rect> = {
   Debtor: DEBTOR,
@@ -397,7 +401,7 @@ export default function BusinessFlowLane({ amounts = CONSTANTS, stepNumber, show
           })}
         </svg>
 
-        {BOX_KEYS.map((box) => (
+        {boxesShownAtStep(stepNumber).map((box) => (
           <BusinessBox key={box} box={box} highlighted={highlighted.has(box)} />
         ))}
 

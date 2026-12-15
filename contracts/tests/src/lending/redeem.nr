@@ -1,6 +1,6 @@
 use crate::lending::utils::{
     self, advance, ccb_of, commitment_left, fee, fidc_money_after_origination, lender_commitment, money_of, Pledge,
-    pledged, redemption, sign_and_pledge, sign_and_redeem, sign_and_redeem_as, sign_and_redeem_paying,
+    held, redemption, sign_and_pledge, sign_and_redeem, sign_and_redeem_as, sign_and_redeem_paying,
 };
 use crate::settlement::utils::{mature, repay, repayment_amount, sign_and_settle_maturity, term_of_the_loan};
 use aztec::test::helpers::test_environment::TestEnvironment;
@@ -20,7 +20,7 @@ unconstrained fn the_fidc_pays_the_advance_and_the_fee_and_gets_the_ccb_back() {
     sign_and_redeem(env, pledge);
 
     assert_eq(ccb_of(env, pledge, pledge.deal.fidc), repayment_amount);
-    assert_eq(pledged(env, pledge), 0);
+    assert_eq(held(env, pledge), 0);
     assert_eq(money_of(env, pledge, pledge.deal.fidc), fidc_money_after_origination + 80_000 - 80_800);
 }
 
@@ -163,7 +163,7 @@ unconstrained fn a_redeemed_ccb_can_be_pledged_again() {
 
     utils::sign_and_pledge_as(env, pledge, pledge.terms(), 200_000 - 80_000, 2, pledge.deal.fidc);
 
-    assert_eq(pledged(env, pledge), repayment_amount);
+    assert_eq(held(env, pledge), repayment_amount);
     assert_eq(commitment_left(env, pledge), 200_000 - 2 * 80_000);
 }
 

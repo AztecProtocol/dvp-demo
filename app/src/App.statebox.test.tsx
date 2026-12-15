@@ -121,8 +121,8 @@ function checkNoStrayText(boxEl: Element, titleText: string, labelTexts: string[
   }
 }
 
-const CCB_ROW_KEYS = ['tokenId', 'Debtor', 'SCD', 'FIDC', 'Lender', 'pledged', 'nullifiers'] as const
-const STABLECOIN_ROW_KEYS = ['Debtor', 'SCD', 'FIDC', 'Lender', 'heldForBearer', 'nullifiers'] as const
+const CCB_ROW_KEYS = ['tokenId', 'Debtor', 'SCD', 'FIDC', 'Lender', 'onHold', 'nullifiers'] as const
+const STABLECOIN_ROW_KEYS = ['Debtor', 'SCD', 'FIDC', 'Lender', 'nullifiers'] as const
 const STABLECOIN_CELL_KEYS = [
   'Debtor:balance',
   'Debtor:pending',
@@ -132,9 +132,30 @@ const STABLECOIN_CELL_KEYS = [
   'FIDC:pending',
   'Lender:balance',
   'Lender:pending',
-  'heldForBearer:balance',
   'nullifiers:value',
 ] as const
+
+function currentN(): number {
+  const text = screen.getByRole('region', { name: 'Current step' }).textContent ?? ''
+  const match = /Step (\d+) \/ 10/.exec(text)
+  if (!match) throw new Error('the current step is not on screen')
+  return Number(match[1])
+}
+
+function lenderRowsAreOnScreenAt(n: number): boolean {
+  return n >= 4 && n <= 7
+}
+
+function keysOnScreenAt<T extends string>(keys: readonly T[], n: number): T[] {
+  return keys.filter((key) => lenderRowsAreOnScreenAt(n) || !key.startsWith('Lender'))
+}
+
+function expectNoLenderRows(where: string) {
+  expect(lane().querySelector('[data-ccb-row="Lender"]'), `${where}: no Lender row in the CCB state`).toBeNull()
+  expect(lane().querySelector('[data-ccb-value="Lender"]'), `${where}: no Lender value in the CCB state`).toBeNull()
+  expect(lane().querySelector('[data-stablecoin-row="Lender"]'), `${where}: no Lender row in the Stablecoin state`).toBeNull()
+  expect(lane().querySelector('[data-stablecoin-cell^="Lender:"]'), `${where}: no Lender cell in the Stablecoin state`).toBeNull()
+}
 
 function directBearersOf(root: Element, text: string): Element[] {
   return [root, ...Array.from(root.querySelectorAll('*'))].filter((el) => {
@@ -149,17 +170,28 @@ function directBearersOf(root: Element, text: string): Element[] {
 }
 
 function checkBoxStatics() {
+  const n = currentN()
+  const ccbRowKeys = keysOnScreenAt(CCB_ROW_KEYS, n)
+  const stablecoinRowKeys = keysOnScreenAt(STABLECOIN_ROW_KEYS, n)
+  const stablecoinCellKeys = keysOnScreenAt(STABLECOIN_CELL_KEYS, n)
+  expect(ccbRowKeys.length, `n=${n} rows of the CCB state`).toBe(lenderRowsAreOnScreenAt(n) ? 7 : 6)
+  expect(stablecoinRowKeys.length, `n=${n} rows of the Stablecoin state`).toBe(lenderRowsAreOnScreenAt(n) ? 5 : 4)
+  expect(stablecoinCellKeys.length, `n=${n} cells of the Stablecoin state`).toBe(lenderRowsAreOnScreenAt(n) ? 9 : 7)
+  expect(lane().querySelector('[data-stablecoin-row="heldForBearer"]'), `n=${n} no "Held for bearer" row`).toBeNull()
+  expect(lane().querySelector('[data-stablecoin-cell^="heldForBearer"]'), `n=${n} no "Held for bearer" cell`).toBeNull()
+  expect(lane().textContent, `n=${n} no "Held for bearer" text`).not.toContain('Held for bearer')
+  if (!lenderRowsAreOnScreenAt(n)) expectNoLenderRows(`n=${n}`)
   const ccb = ccbBox()
   expect(directBearersOf(ccb, 'CCB contract state').length, 'exactly one CCB title bearer').toBe(1)
   expect(ccb.closest('[data-state-placeholder="CCB contract"]'), 'CCB box is at/inside its placeholder').toBeTruthy()
-  for (const key of CCB_ROW_KEYS) {
+  for (const key of ccbRowKeys) {
     expect(ccb.querySelectorAll(`[data-ccb-row="${key}"]`).length, `exactly one data-ccb-row="${key}"`).toBe(1)
     expect(ccb.querySelectorAll(`[data-ccb-value="${key}"]`).length, `exactly one data-ccb-value="${key}"`).toBe(1)
   }
-  expect(lane().querySelectorAll('[data-ccb-row]').length).toBe(7)
-  expect(lane().querySelectorAll('[data-ccb-value]').length).toBe(7)
+  expect(lane().querySelectorAll('[data-ccb-row]').length).toBe(ccbRowKeys.length)
+  expect(lane().querySelectorAll('[data-ccb-value]').length).toBe(ccbRowKeys.length)
   const rowOrder = Array.from(ccb.querySelectorAll('[data-ccb-row]')).map((el) => el.getAttribute('data-ccb-row'))
-  expect(rowOrder).toEqual([...CCB_ROW_KEYS])
+  expect(rowOrder).toEqual(ccbRowKeys)
 
   const labelByRow: Record<string, string> = {
     tokenId: 'token_id',
@@ -167,14 +199,14 @@ function checkBoxStatics() {
     SCD: 'SCD',
     FIDC: 'FIDC',
     Lender: 'Lender',
-    pledged: 'Pledged',
+    onHold: 'On hold',
     nullifiers: 'Nullifiers',
   }
-  for (const key of CCB_ROW_KEYS) {
+  for (const key of ccbRowKeys) {
     const row = ccb.querySelector(`[data-ccb-row="${key}"]`) as HTMLElement
     expect(within(row).getByText(labelByRow[key])).toBeTruthy()
   }
-  checkNoStrayText(ccb, 'CCB contract state', Object.values(labelByRow))
+  checkNoStrayText(ccb, 'CCB contract state', ccbRowKeys.map((key) => labelByRow[key]))
 
   const stablecoin = stablecoinBox()
   expect(directBearersOf(stablecoin, 'Stablecoin contract state').length, 'exactly one Stablecoin title bearer').toBe(
@@ -183,30 +215,29 @@ function checkBoxStatics() {
   expect(stablecoin.closest('[data-state-placeholder="Stablecoin contract"]'), 'Stablecoin box is at/inside its placeholder').toBeTruthy()
   expect(within(stablecoin).getByText('Balance')).toBeTruthy()
   expect(within(stablecoin).getByText('Pending')).toBeTruthy()
-  for (const key of STABLECOIN_ROW_KEYS) {
+  for (const key of stablecoinRowKeys) {
     expect(stablecoin.querySelectorAll(`[data-stablecoin-row="${key}"]`).length, `exactly one data-stablecoin-row="${key}"`).toBe(1)
   }
-  for (const key of STABLECOIN_CELL_KEYS) {
+  for (const key of stablecoinCellKeys) {
     expect(stablecoin.querySelectorAll(`[data-stablecoin-cell="${key}"]`).length, `exactly one data-stablecoin-cell="${key}"`).toBe(1)
   }
-  expect(lane().querySelectorAll('[data-stablecoin-row]').length).toBe(6)
-  expect(lane().querySelectorAll('[data-stablecoin-cell]').length).toBe(10)
+  expect(lane().querySelectorAll('[data-stablecoin-row]').length).toBe(stablecoinRowKeys.length)
+  expect(lane().querySelectorAll('[data-stablecoin-cell]').length).toBe(stablecoinCellKeys.length)
   const stableRowOrder = Array.from(stablecoin.querySelectorAll('[data-stablecoin-row]')).map((el) => el.getAttribute('data-stablecoin-row'))
-  expect(stableRowOrder).toEqual([...STABLECOIN_ROW_KEYS])
+  expect(stableRowOrder).toEqual(stablecoinRowKeys)
 
   const stableLabelByRow: Record<string, string> = {
     Debtor: 'Debtor',
     SCD: 'SCD',
     FIDC: 'FIDC',
     Lender: 'Lender',
-    heldForBearer: 'Held for bearer',
     nullifiers: 'Nullifiers',
   }
-  for (const key of STABLECOIN_ROW_KEYS) {
+  for (const key of stablecoinRowKeys) {
     const row = stablecoin.querySelector(`[data-stablecoin-row="${key}"]`) as HTMLElement
     expect(within(row).getByText(stableLabelByRow[key])).toBeTruthy()
   }
-  checkNoStrayText(stablecoin, 'Stablecoin contract state', ['Balance', 'Pending', ...Object.values(stableLabelByRow)])
+  checkNoStrayText(stablecoin, 'Stablecoin contract state', ['Balance', 'Pending', ...stablecoinRowKeys.map((key) => stableLabelByRow[key])])
 }
 
 describe('the two state boxes: titles, rows and cells', () => {
@@ -281,13 +312,13 @@ const STABLECOIN_NULLIFIERS_TEXT_BY_N: Record<number, string> = {
   10: 'claimed',
 }
 
-const PLEDGED_TEXT_BY_N: Record<number, string> = {
+const ON_HOLD_TEXT_BY_N: Record<number, string> = {
   1: '—',
   2: '—',
   3: '—',
   4: '—',
-  5: 'FIDC to Lender',
-  6: 'FIDC to Lender',
+  5: 'FIDC, for Lending',
+  6: 'FIDC, for Lending',
   7: '—',
   8: '—',
   9: '—',
@@ -325,26 +356,22 @@ const CHANGES_BY_N: Record<number, ChangeEntry[]> = {
   4: [],
   5: [
     { box: 'ccb', key: 'FIDC', dir: 'down' },
-    { box: 'ccb', key: 'pledged', dir: 'up' },
+    { box: 'ccb', key: 'onHold', dir: 'up' },
     { box: 'stablecoin', key: 'FIDC:balance', dir: 'up' },
     { box: 'stablecoin', key: 'Lender:pending', dir: 'down' },
   ],
   6: [],
   7: [
     { box: 'ccb', key: 'FIDC', dir: 'up' },
-    { box: 'ccb', key: 'pledged', dir: 'down' },
+    { box: 'ccb', key: 'onHold', dir: 'down' },
     { box: 'stablecoin', key: 'FIDC:balance', dir: 'down' },
     { box: 'stablecoin', key: 'Lender:balance', dir: 'up' },
   ],
   8: [],
-  9: [
-    { box: 'stablecoin', key: 'Debtor:balance', dir: 'down' },
-    { box: 'stablecoin', key: 'heldForBearer:balance', dir: 'up' },
-  ],
+  9: [{ box: 'stablecoin', key: 'Debtor:balance', dir: 'down' }],
   10: [
     { box: 'ccb', key: 'FIDC', dir: 'down' },
     { box: 'stablecoin', key: 'FIDC:balance', dir: 'up' },
-    { box: 'stablecoin', key: 'heldForBearer:balance', dir: 'down' },
     { box: 'stablecoin', key: 'nullifiers:value', dir: 'up' },
   ],
 }
@@ -376,9 +403,11 @@ describe('both state boxes across a full run, against HANDOFF.md section 6.2', (
         ['FIDC:pending', state.cancelled ? 0 : state.allowance, money.fidcPending],
         ['Lender:balance', state.bal.Lender, money.lenderBal],
         ['Lender:pending', state.credit, money.lenderPending],
-        ['heldForBearer:balance', state.held, money.held],
       ]
-      for (const [key, field, literal] of moneyChecks) {
+      expect(formatAmount(state.held), `the amount held for the bearer at n=${n} (from reduce, not on screen)`).toBe(money.held)
+      expect(currentN(), 'the page is at the step that the test follows').toBe(n)
+      if (!lenderRowsAreOnScreenAt(n)) expectNoLenderRows(`n=${n}`)
+      for (const [key, field, literal] of moneyChecks.filter(([key]) => keysOnScreenAt([key], n).length === 1)) {
         const el = stablecoinCellEl(key)
         const text = rowValueText(el)
         expect(text, `${key} at n=${n} (from reduce)`).toBe(`R$ ${formatAmount(field)}`)
@@ -392,17 +421,17 @@ describe('both state boxes across a full run, against HANDOFF.md section 6.2', (
         expect(el.querySelector('[data-change-line]'), `${key} never has a change-line, n=${n}`).toBeNull()
       }
 
-      for (const party of ['Debtor', 'SCD', 'Lender'] as const) {
+      for (const party of keysOnScreenAt(['Debtor', 'SCD', 'Lender'] as const, n)) {
         const el = ccbValueEl(party)
         expect(rowValueText(el), `CCB ${party} holder at n=${n}`).toBe('—')
         expect(el.getAttribute('data-change'), `CCB ${party} holder never marked, n=${n}`).toBeNull()
       }
       const fidcPartyCcbLineEl = lane().querySelector('[data-box="FIDC"] [data-line-value="CCB"]')
       if (!fidcPartyCcbLineEl) throw new Error('FIDC party box CCB line not found')
-      const pledgedEl = ccbValueEl('pledged')
-      expect(rowValueText(pledgedEl), `Pledged row at n=${n} (from state)`).toBe(state.ccb === 'Pledged' ? 'FIDC to Lender' : '—')
-      expect(rowValueText(pledgedEl), `Pledged row at n=${n} (literal)`).toBe(PLEDGED_TEXT_BY_N[n])
-      expect(normalize(fidcPartyCcbLineEl.textContent ?? '') === 'pledged', `FIDC party box reads "pledged" at n=${n}`).toBe(
+      const onHoldEl = ccbValueEl('onHold')
+      expect(rowValueText(onHoldEl), `On hold row at n=${n} (from state)`).toBe(state.ccb === 'Pledged' ? 'FIDC, for Lending' : '—')
+      expect(rowValueText(onHoldEl), `On hold row at n=${n} (literal)`).toBe(ON_HOLD_TEXT_BY_N[n])
+      expect(normalize(fidcPartyCcbLineEl.textContent ?? '') === 'on hold', `FIDC party box reads "on hold" at n=${n}`).toBe(
         state.ccb === 'Pledged',
       )
       expect(state.ccb === 'FIDC', `FIDC holds the CCB at n=${n} (literal cross-check)`).toBe(FIDC_HOLDS_AT_N[n])
@@ -417,7 +446,7 @@ describe('both state boxes across a full run, against HANDOFF.md section 6.2', (
       } else {
         expect(fidcHolderText, `FIDC holder at n=${n}`).toBe('—')
         expect(normalize(fidcPartyCcbLineEl.textContent ?? ''), `FIDC party box CCB line at n=${n}`).toBe(
-          state.ccb === 'Pledged' ? 'pledged' : '—',
+          state.ccb === 'Pledged' ? 'on hold' : '—',
         )
       }
 
@@ -486,9 +515,7 @@ describe('both state boxes across a full run, against HANDOFF.md section 6.2', (
                   ? (s.cancelled ? 0 : s.allowance)
                   : entry.key === 'Lender:balance'
                     ? s.bal.Lender
-                    : entry.key === 'Lender:pending'
-                      ? s.credit
-                      : s.held
+                    : s.credit
         const delta = fieldOf(state) - fieldOf(previous as DomainState)
         const expectedLine = delta > 0 ? `▲ +${formatAmount(Math.abs(delta))}` : `▼ −${formatAmount(Math.abs(delta))}`
         expect(normalize(changeLine!.textContent ?? ''), `${entry.key} change-line text at n=${n}`).toBe(expectedLine)
@@ -503,12 +530,12 @@ describe('both state boxes across a full run, against HANDOFF.md section 6.2', (
       if (n === 5) {
         expect(normalize(stablecoinCellEl('FIDC:balance').querySelector('[data-change-line]')!.textContent ?? '')).toBe('▲ +8,800')
         expect(normalize(stablecoinCellEl('Lender:pending').querySelector('[data-change-line]')!.textContent ?? '')).toBe('▼ −8,800')
-        expect(normalize(ccbValueEl('pledged').textContent ?? '')).toBe('▲ FIDC to Lender')
+        expect(normalize(ccbValueEl('onHold').textContent ?? '')).toBe('▲ FIDC, for Lending')
       }
       if (n === 7) {
         expect(normalize(stablecoinCellEl('FIDC:balance').querySelector('[data-change-line]')!.textContent ?? '')).toBe('▼ −8,888')
         expect(normalize(stablecoinCellEl('Lender:balance').querySelector('[data-change-line]')!.textContent ?? '')).toBe('▲ +8,888')
-        expect(normalize(ccbValueEl('pledged').textContent ?? '')).toBe('▼ —')
+        expect(normalize(ccbValueEl('onHold').textContent ?? '')).toBe('▼ —')
       }
 
       for (const entry of expectedChanges.filter((e) => e.box === 'ccb' || e.key === 'nullifiers:value')) {
@@ -522,7 +549,7 @@ describe('both state boxes across a full run, against HANDOFF.md section 6.2', (
       }
       expect(ccbValueEl('Debtor').getAttribute('data-change')).toBeNull()
       expect(ccbValueEl('SCD').getAttribute('data-change')).toBeNull()
-      expect(ccbValueEl('Lender').getAttribute('data-change')).toBeNull()
+      if (lenderRowsAreOnScreenAt(n)) expect(ccbValueEl('Lender').getAttribute('data-change')).toBeNull()
 
       expect(ccbBox().getAttribute('data-highlight') === 'true', `CCB state box highlight at n=${n}`).toBe(
         expectedStateHighlighted('CCB contract', n),
@@ -608,8 +635,8 @@ describe('the direct-render seam: Lender pending reads the Lender\'s commitment'
   })
 })
 
-describe('the direct-render seam: the "Pledged" row reads "FIDC to Lender" only while the CCB is pledged', () => {
-  it('shows a dash in every other state of `ccb`, and marks the row at the pledge and at the release', () => {
+describe('the direct-render seam: the "On hold" row reads "FIDC, for Lending" only while the CCB is pledged', () => {
+  it('shows a dash in every other state of `ccb`, and marks the row at the pledge and at the redeem', () => {
     const s0 = initialState()
     const s1 = reduce(s0, { type: 'ApproveMint' })
     const s2 = reduce(s1, { type: 'SettleOrigination' })
@@ -626,30 +653,30 @@ describe('the direct-render seam: the "Pledged" row reads "FIDC to Lender" only 
         if (!el) throw new Error(`no data-ccb-value="${key}"`)
         return { text: normalize(el.textContent ?? ''), change: el.getAttribute('data-change') }
       }
-      const rows = { pledged: read('pledged'), FIDC: read('FIDC'), Lender: read('Lender') }
+      const rows = { onHold: read('onHold'), FIDC: read('FIDC'), Lender: read('Lender') }
       r.unmount()
       return rows
     }
 
     for (const state of [s0, s1, s2, s4, s5, s6]) {
-      expect(rowsOf(state, undefined).pledged, `ccb = ${state.ccb}, pc = ${state.pc}`).toEqual({ text: '—', change: null })
+      expect(rowsOf(state, undefined).onHold, `ccb = ${state.ccb}, pc = ${state.pc}`).toEqual({ text: '—', change: null })
     }
     expect(rowsOf(s3, undefined)).toEqual({
-      pledged: { text: 'FIDC to Lender', change: null },
+      onHold: { text: 'FIDC, for Lending', change: null },
       FIDC: { text: '—', change: null },
       Lender: { text: '—', change: null },
     })
     expect(rowsOf(s3, s2)).toEqual({
-      pledged: { text: '▲ FIDC to Lender', change: 'up' },
+      onHold: { text: '▲ FIDC, for Lending', change: 'up' },
       FIDC: { text: '▼ —', change: 'down' },
       Lender: { text: '—', change: null },
     })
-    expect(rowsOf(s3, s3).pledged).toEqual({ text: 'FIDC to Lender', change: null })
-    const released = rowsOf(s4, s3)
-    expect(released.pledged).toEqual({ text: '▼ —', change: 'down' })
-    expect(released.FIDC.change).toBe('up')
-    expect(released.FIDC.text).toMatch(/^▲ 0x[0-9a-f]+…[0-9a-f]+$/)
-    expect(released.Lender).toEqual({ text: '—', change: null })
+    expect(rowsOf(s3, s3).onHold).toEqual({ text: 'FIDC, for Lending', change: null })
+    const redeemed = rowsOf(s4, s3)
+    expect(redeemed.onHold).toEqual({ text: '▼ —', change: 'down' })
+    expect(redeemed.FIDC.change).toBe('up')
+    expect(redeemed.FIDC.text).toMatch(/^▲ 0x[0-9a-f]+…[0-9a-f]+$/)
+    expect(redeemed.Lender).toEqual({ text: '—', change: null })
   })
 })
 
@@ -716,7 +743,7 @@ describe('the direct-render seam: a pure function of the current and previous Do
         expect(snap.ccbValues.find((v) => v.key === 'tokenId')?.text).toBe('—')
         expect(snap.ccbValues.find((v) => v.key === 'FIDC')?.text).toBe('—')
         expect(snap.ccbValues.find((v) => v.key === 'Lender')?.text).toBe('—')
-        expect(snap.ccbValues.find((v) => v.key === 'pledged')?.text).toBe('—')
+        expect(snap.ccbValues.find((v) => v.key === 'onHold')?.text).toBe('—')
         expect(snap.cells.find((v) => v.key === 'FIDC:pending')?.text).toBe(`R$ ${formatAmount(CONSTANTS.C)}`)
         expect(snap.cells.find((v) => v.key === 'FIDC:balance')?.text).toBe(`R$ ${formatAmount(CONSTANTS.F0)}`)
         expect(snap.cells.find((v) => v.key === 'Lender:pending')?.text).toBe(`R$ ${formatAmount(CONSTANTS.LC)}`)
@@ -767,10 +794,12 @@ function checkRowWithNoMarks(label: string, n: number, ccbFidc: string | RegExp)
     SCD: '—',
     FIDC: ccbFidc,
     Lender: '—',
-    pledged: PLEDGED_TEXT_BY_N[n],
+    onHold: ON_HOLD_TEXT_BY_N[n],
     nullifiers: 'approved, minted',
   }
-  for (const key of CCB_ROW_KEYS) {
+  expect(currentN(), `${label}: the page is at step ${n}`).toBe(n)
+  if (!lenderRowsAreOnScreenAt(n)) expectNoLenderRows(label)
+  for (const key of keysOnScreenAt(CCB_ROW_KEYS, n)) {
     const text = rowValueText(ccbValueEl(key))
     const expected = ccbExpected[key]
     if (expected instanceof RegExp) expect(text, `${label}: CCB ${key}`).toMatch(expected)
@@ -786,10 +815,9 @@ function checkRowWithNoMarks(label: string, n: number, ccbFidc: string | RegExp)
     'FIDC:pending': `R$ ${money.fidcPending}`,
     'Lender:balance': `R$ ${money.lenderBal}`,
     'Lender:pending': `R$ ${money.lenderPending}`,
-    'heldForBearer:balance': `R$ ${money.held}`,
     'nullifiers:value': '—',
   }
-  for (const key of STABLECOIN_CELL_KEYS) {
+  for (const key of keysOnScreenAt(STABLECOIN_CELL_KEYS, n)) {
     expect(rowValueText(stablecoinCellEl(key)), `${label}: Stablecoin ${key}`).toBe(stablecoinExpected[key])
   }
 
@@ -850,8 +878,8 @@ describe('the step that only offers the Redeem (n=6) and its Back', () => {
 
     await user.click(back())
     expect(screen.getByRole('region', { name: 'Current step' }).textContent).toContain('Step 5 / 10')
-    expect(ccbValueEl('pledged').getAttribute('data-change')).toBe('up')
-    expect(normalize(ccbValueEl('pledged').textContent ?? '')).toBe('▲ FIDC to Lender')
+    expect(ccbValueEl('onHold').getAttribute('data-change')).toBe('up')
+    expect(normalize(ccbValueEl('onHold').textContent ?? '')).toBe('▲ FIDC, for Lending')
     expect(stablecoinCellEl('Lender:pending').getAttribute('data-change')).toBe('down')
     expect(ccbBox().getAttribute('data-highlight')).toBe('true')
     expect(stablecoinBox().getAttribute('data-highlight')).toBe('true')

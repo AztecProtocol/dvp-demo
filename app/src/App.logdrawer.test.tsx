@@ -233,8 +233,8 @@ describe('order, nesting and the header count across a full run', () => {
     const pledgeNested = nestedItems(tops[0])
     expect(pledgeNested).toHaveLength(2)
     const pledgeCallNames = pledgeNested.map((li) => headerButton(li).textContent)
-    expect(pledgeCallNames[0]).toContain('CCB.pledge')
-    expect(pledgeCallNames[0]).toContain('CCB locked')
+    expect(pledgeCallNames[0]).toContain('CCB.hold')
+    expect(pledgeCallNames[0]).toContain('CCB on hold')
     expect(pledgeCallNames[1]).toContain('Stablecoin.draw_down')
     expect(pledgeCallNames[1]).toContain('Lender commitment → FIDC')
     const pledgeLetters = pledgeNested.map((li) => li.querySelector('button > span')?.textContent)
@@ -263,7 +263,7 @@ describe('order, nesting and the header count across a full run', () => {
     const redeemCallNames = redeemNested.map((li) => headerButton(li).textContent)
     expect(redeemCallNames[0]).toContain('Stablecoin.transfer_private_to_private')
     expect(redeemCallNames[0]).toContain('FIDC → Lender')
-    expect(redeemCallNames[1]).toContain('CCB.release_pledge')
+    expect(redeemCallNames[1]).toContain('CCB.redeem')
     expect(redeemCallNames[1]).toContain('CCB → FIDC')
     const redeemLetters = redeemNested.map((li) => li.querySelector('button > span')?.textContent)
     expect(redeemLetters).toEqual(['a', 'b'])
@@ -399,11 +399,11 @@ describe('entry content: chevron, status, call name, summary, sections', () => {
     expect(headerButton(mintApproved).textContent).not.toMatch(/FIDC allowance → SCD|SCD → Debtor|SCD → FIDC/)
 
     const pledge = topByCall(tops, 'Lending.pledge')
-    const [ccbPledge, advance] = nestedItems(pledge)
-    expect(headerButton(ccbPledge).textContent).toContain('CCB.pledge')
-    expect(headerButton(ccbPledge).textContent).toContain('CCB locked as collateral for the Lender.')
-    expect(headerButton(ccbPledge).textContent).toContain('· CCB locked')
-    expect(headerButton(ccbPledge).textContent).not.toMatch(/Lender commitment → FIDC|FIDC → Lender|CCB → FIDC/)
+    const [ccbHold, advance] = nestedItems(pledge)
+    expect(headerButton(ccbHold).textContent).toContain('CCB.hold')
+    expect(headerButton(ccbHold).textContent).toContain('CCB put on hold, with the Lending contract as custodian.')
+    expect(headerButton(ccbHold).textContent).toContain('· CCB on hold')
+    expect(headerButton(ccbHold).textContent).not.toMatch(/Lender commitment → FIDC|FIDC → Lender|CCB → FIDC/)
 
     expect(headerButton(advance).textContent).toContain('Stablecoin.draw_down')
     expect(headerButton(advance).textContent).toContain(
@@ -412,16 +412,16 @@ describe('entry content: chevron, status, call name, summary, sections', () => {
     expect(headerButton(advance).textContent).toContain('R$ ' + formatAmount(CONSTANTS.A) + ' · Lender commitment → FIDC')
 
     const redeem = topByCall(tops, 'Lending.redeem')
-    const [repayAdvance, releasePledge] = nestedItems(redeem)
+    const [repayAdvance, ccbRedeem] = nestedItems(redeem)
     expect(headerButton(repayAdvance).textContent).toContain('Stablecoin.transfer_private_to_private')
     expect(headerButton(repayAdvance).textContent).toContain(
       'FIDC paid the advance and the fee, R$ ' + formatAmount(CONSTANTS.R) + ', to the Lender.',
     )
     expect(headerButton(repayAdvance).textContent).toContain('R$ ' + formatAmount(CONSTANTS.R) + ' · FIDC → Lender')
 
-    expect(headerButton(releasePledge).textContent).toContain('CCB.release_pledge')
-    expect(headerButton(releasePledge).textContent).toContain('CCB returned to FIDC. Phase 2 complete.')
-    expect(headerButton(releasePledge).textContent).toContain('· CCB → FIDC')
+    expect(headerButton(ccbRedeem).textContent).toContain('CCB.redeem')
+    expect(headerButton(ccbRedeem).textContent).toContain('CCB returned to FIDC. Phase 2 complete.')
+    expect(headerButton(ccbRedeem).textContent).toContain('· CCB → FIDC')
 
     const maturity = tops.find((li) => headerButton(li).textContent?.includes('Settlement.settle_maturity'))!
     const [burnPrivate, releaseRepayment] = nestedItems(maturity)
@@ -446,8 +446,9 @@ describe('entry content: chevron, status, call name, summary, sections', () => {
     expect(aside.textContent).toContain('token_id := H(loan_terms) = ' + stateToken)
     expect(aside.textContent).toContain('Recompute token_id = ' + stateToken)
     expect(aside.textContent).toContain('FIDC owns the whole of token ' + stateToken)
-    expect(aside.textContent).toContain('Pledge Note · lender Lender · token ' + stateToken + ' · under the pledge lock')
-    expect(aside.textContent).toContain('Pledge Note · token ' + stateToken)
+    expect(aside.textContent).toContain('Hold Note · token ' + stateToken + ' · under the hold lock')
+    const sectionItems = Array.from(aside.querySelectorAll('ul > li')).map((li) => li.textContent)
+    expect(sectionItems).toContain('Hold Note · token ' + stateToken)
   })
 
   it('reveals caller and tx hash only once a top-level entry is opened, never while collapsed', async () => {
@@ -480,13 +481,13 @@ describe('entry content: chevron, status, call name, summary, sections', () => {
     {
       call: 'Lending.pledge',
       caller: 'FIDC as CCB holder (private call)',
-      note: 'Opens one transaction. Nested calls: CCB pledge → draw_down. The Loan Note is the record of the loan. The Lending Authority receives it, and no authority receives this call.',
+      note: 'Opens one transaction. Nested calls: CCB hold → draw_down. The Loan Note is the record of the loan. The Lending Authority receives it, and no authority receives this call.',
       sections: ['Checks', 'Notes created', 'Encrypted logs'],
     },
     {
       call: 'Lending.redeem',
       caller: 'FIDC as pledger (private call)',
-      note: 'Opens one transaction. Nested calls: money transfer → release_pledge. The amount is the same on each day.',
+      note: 'Opens one transaction. Nested calls: money transfer → CCB redeem. The amount is the same on each day.',
       sections: ['Checks', 'Notes consumed', 'Nullifiers emitted'],
     },
   ])('reveals caller and tx hash of $call only once it is opened, never while collapsed', async ({ call, caller, note, sections }) => {
@@ -539,7 +540,7 @@ describe('entry content: chevron, status, call name, summary, sections', () => {
   })
 
   it.each([
-    { parent: 'Lending.pledge', index: 0, call: 'CCB.pledge', caller: 'Lending contract for FIDC (nested in pledge)' },
+    { parent: 'Lending.pledge', index: 0, call: 'CCB.hold', caller: 'Lending contract for FIDC (nested in pledge)' },
     { parent: 'Lending.pledge', index: 1, call: 'Stablecoin.draw_down', caller: 'Lending contract (nested in pledge)' },
     {
       parent: 'Lending.redeem',
@@ -547,7 +548,7 @@ describe('entry content: chevron, status, call name, summary, sections', () => {
       call: 'Stablecoin.transfer_private_to_private',
       caller: 'Lending contract for FIDC (nested in redeem)',
     },
-    { parent: 'Lending.redeem', index: 1, call: 'CCB.release_pledge', caller: 'Lending contract (nested in redeem)' },
+    { parent: 'Lending.redeem', index: 1, call: 'CCB.redeem', caller: 'Lending contract (nested in redeem)' },
   ])(
     'reveals caller and tx hash once the nested $call of $parent is opened, and shows its five sections',
     async ({ parent, index, call, caller }) => {
@@ -600,17 +601,17 @@ describe('entry content: chevron, status, call name, summary, sections', () => {
     await openDrawer(user)
     await fullRun(user)
     const tops = topItems(drawer())
-    const [ccbPledge, advance] = nestedItems(topByCall(tops, 'Lending.pledge'))
-    const [repayAdvance, releasePledge] = nestedItems(topByCall(tops, 'Lending.redeem'))
-    for (const nested of [ccbPledge, advance, repayAdvance, releasePledge]) await user.click(headerButton(nested))
-    expect(ccbPledge.querySelector(':scope > div > p')?.textContent).toBe(
-      'Nobody holds the CCB while it is pledged. Only the Lending contract can release it.',
+    const [ccbHold, advance] = nestedItems(topByCall(tops, 'Lending.pledge'))
+    const [repayAdvance, ccbRedeem] = nestedItems(topByCall(tops, 'Lending.redeem'))
+    for (const nested of [ccbHold, advance, repayAdvance, ccbRedeem]) await user.click(headerButton(nested))
+    expect(ccbHold.querySelector(':scope > div > p')?.textContent).toBe(
+      'Nobody holds the CCB while it is on hold. Only the Lending contract can redeem it. The Hold Note does not name the Lender or the terms.',
     )
     expect(advance.querySelector(':scope > div > p')?.textContent).toBe(
-      'Last nested call: pledge() commits, and the CCB is locked and the advance is paid together.',
+      'Last nested call: pledge() commits, and the CCB is put on hold and the advance is paid together.',
     )
     expect(repayAdvance.querySelector(':scope > div > p')).toBeNull()
-    expect(releasePledge.querySelector(':scope > div > p')?.textContent).toBe(
+    expect(ccbRedeem.querySelector(':scope > div > p')?.textContent).toBe(
       'redeem() commits: the Lender is paid and the CCB returns together.',
     )
   })
@@ -742,7 +743,7 @@ describe('masking via the optional `initialViewers` prop', () => {
     }
     expect(total).toBe(16)
     expect(within(drawer()).queryByText('CCB.approve_mint')).toBeNull()
-    expect(drawer().textContent).not.toMatch(/Lending\.|CCB\.pledge|release_pledge|pledged|redeemed|Lender/)
+    expect(drawer().textContent).not.toMatch(/Lending\.|CCB\.hold|CCB\.redeem|pledged|on hold|Hold Note|custodian|redeemed|Lender/)
   })
 
   it('with initialViewers=[], the result is identical to initialViewers=["Outsider"] and throws no error', async () => {
@@ -814,7 +815,7 @@ describe('masking via the optional `initialViewers` prop', () => {
       }
       await user.click(headerButton(phase2Top))
       expect(phase2Top.querySelector(':scope > div > dl')).toBeNull()
-      expect(phase2Top.textContent).not.toMatch(/Lending|Lender|pledge|redeem/i)
+      expect(phase2Top.textContent).not.toMatch(/Lending|Lender|pledge|redeem|hold|custodian/i)
     }
     void origination
   })
@@ -822,11 +823,11 @@ describe('masking via the optional `initialViewers` prop', () => {
   const PHASE_2_ENTRIES = ['pledge', 'pledge-a', 'pledge-b', 'redeem', 'redeem-a', 'redeem-b'] as const
   const PHASE_2_CALL: Record<(typeof PHASE_2_ENTRIES)[number], string> = {
     pledge: 'Lending.pledge(terms, fee, remaining, nonce)',
-    'pledge-a': 'CCB.pledge(fidc, lender, loan_terms, pledge_hash, nonce) · CCB locked',
+    'pledge-a': 'CCB.hold(fidc, token_id, amount, pledge_hash, lender, nonce) · CCB on hold',
     'pledge-b': 'Stablecoin.draw_down(lender, fidc, A, criteria_hash) · R$ 8,800 · Lender commitment → FIDC',
     redeem: 'Lending.redeem(terms, nonce)',
     'redeem-a': 'Stablecoin.transfer_private_to_private(fidc, lender, R, nonce) · R$ 8,888 · FIDC → Lender',
-    'redeem-b': 'CCB.release_pledge(fidc, lender, fidc, token_id, amount, pledge_hash) · CCB → FIDC',
+    'redeem-b': 'CCB.redeem(fidc, fidc, token_id, amount, pledge_hash) · CCB → FIDC',
   }
 
   it.each<{ viewers: Viewer[]; shown: Array<(typeof PHASE_2_ENTRIES)[number]> }>([
@@ -1044,10 +1045,10 @@ describe('Back and Start again keep the log consistent with the run', () => {
     let tops = topItems(drawer())
     const pledge = topByCall(tops, 'Lending.pledge')
     await user.click(headerButton(pledge))
-    const [ccbPledge] = nestedItems(pledge)
-    await user.click(headerButton(ccbPledge))
+    const [ccbHold] = nestedItems(pledge)
+    await user.click(headerButton(ccbHold))
     expect(headerButton(pledge).getAttribute('aria-expanded')).toBe('true')
-    expect(headerButton(ccbPledge).getAttribute('aria-expanded')).toBe('true')
+    expect(headerButton(ccbHold).getAttribute('aria-expanded')).toBe('true')
 
     await user.click(back())
     const topsAfterBack = topItems(drawer())
@@ -1060,8 +1061,8 @@ describe('Back and Start again keep the log consistent with the run', () => {
     tops = topItems(drawer())
     const pledgeAgain = topByCall(tops, 'Lending.pledge')
     expect(headerButton(pledgeAgain).getAttribute('aria-expanded')).toBe('false')
-    const [ccbPledgeAgain] = nestedItems(pledgeAgain)
-    expect(headerButton(ccbPledgeAgain).getAttribute('aria-expanded')).toBe('false')
+    const [ccbHoldAgain] = nestedItems(pledgeAgain)
+    expect(headerButton(ccbHoldAgain).getAttribute('aria-expanded')).toBe('false')
 
     await user.click(headerButton(pledgeAgain))
     expect(pledgeAgain.textContent).toContain('FIDC as CCB holder (private call)')

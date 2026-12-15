@@ -34,7 +34,7 @@ DemoBalances ==
   LET originations == Cardinality(mintedNul)
       closed == Cardinality({l \in Loans : holder[l] = "Burnt"})
       redemptions == Cardinality(redeemed)
-      advances == redemptions + Cardinality({l \in Loans : holder[l] = "Pledged"})
+      advances == redemptions + Cardinality({l \in Loans : holder[l] = "OnHold"})
   IN /\ allowance = Commitment - originations * P
      /\ credit = LenderCommitment - advances * A
      /\ bal["Debtor"] = Funds["Debtor"] + originations * L - closed * F - Held
@@ -116,12 +116,12 @@ PageSpec == Init /\ [][PageNext]_vars
 PageParties == {"Debtor", "SCD", "FIDC", "Lender"}
 PageApproved == approvals # {}
 PageMinted == TheLoan \in mintedNul
-PagePledged == holder[TheLoan] = "Pledged" \/ TheLoan \in redeemed
+PagePledged == holder[TheLoan] = "OnHold" \/ TheLoan \in redeemed
 
 PagePc ==
   CASE holder[TheLoan] = "Burnt" -> "Closed"
     [] holder[TheLoan] # "Burnt" /\ deposits # {} -> "Repaid"
-    [] holder[TheLoan] = "Pledged" /\ deposits = {} -> "Pledged"
+    [] holder[TheLoan] = "OnHold" /\ deposits = {} -> "Pledged"
     [] holder[TheLoan] = "FIDC" /\ TheLoan \in redeemed /\ deposits = {} -> "Redeemed"
     [] holder[TheLoan] = "FIDC" /\ TheLoan \notin redeemed /\ deposits = {} -> "Settled"
     [] holder[TheLoan] = "None" /\ deposits = {} /\ PageApproved -> "Signed"
@@ -148,7 +148,7 @@ PageModel == INSTANCE DvPFlow WITH
   pc <- PagePc,
   bal <- [p \in PageParties |-> bal[p]],
   held <- Held,
-  ccb <- holder[TheLoan],
+  ccb <- IF holder[TheLoan] = "OnHold" THEN "Pledged" ELSE holder[TheLoan],
   nullifiers <- PageNulls,
   cancelled <- ~allowanceLive,
   matured <- (TheLoan \in matured),

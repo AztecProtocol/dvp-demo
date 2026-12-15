@@ -19,7 +19,7 @@ const noteKinds = {
   frozen_accounts: 'freezeReceipt',
   pending_notes: 'pending',
   allowances: 'allowance',
-  pledges: 'pledge',
+  holds: 'hold',
   loans: 'loan',
   registrations: 'registration',
 };

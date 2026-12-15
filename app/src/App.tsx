@@ -153,7 +153,7 @@ function stepText(n: number, amounts: DealAmounts): StepText {
         businessDetail: `CCB locked for the Lender · FIDC received R$ ${formatAmount(amounts.A)} · fixed fee R$ ${formatAmount(loanFee(amounts))}`,
         onchainHeader: 'On-chain · Nested in pledge',
         onchainCalls: [
-          { arrow: 'h2', call: 'CCB.pledge' },
+          { arrow: 'h2', call: 'CCB.hold' },
           { arrow: 'h3', call: 'Stablecoin.draw_down' },
         ],
         onchainTx: 'T2 · Atomic',
@@ -175,7 +175,7 @@ function stepText(n: number, amounts: DealAmounts): StepText {
         onchainHeader: 'On-chain · Nested in redeem',
         onchainCalls: [
           { arrow: 'h5', call: 'Stablecoin.transfer_private_to_private' },
-          { arrow: 'h6', call: 'CCB.release_pledge' },
+          { arrow: 'h6', call: 'CCB.redeem' },
         ],
         onchainTx: 'T3 · Atomic',
       }

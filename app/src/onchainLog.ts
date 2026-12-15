@@ -252,22 +252,27 @@ function settleOriginationEntry(ctx: LogContext): TopEntry {
 function pledgeEntry(ctx: LogContext): TopEntry {
   const { amounts, token, computed } = ctx
   const { txHash, block, receipt } = ctx.transaction(4, 203, '#8,733,154')
-  const ccbPledge: NestedEntry = {
+  const ccbHold: NestedEntry = {
     id: 'pledge-a',
     letter: 'a',
     visibilityItem: 'h2',
-    callName: 'CCB.pledge(fidc, lender, loan_terms, pledge_hash, nonce) · CCB locked',
-    summary: 'CCB locked as collateral for the Lender.',
+    callName: 'CCB.hold(fidc, token_id, amount, pledge_hash, lender, nonce) · CCB on hold',
+    summary: 'CCB put on hold, with the Lending contract as custodian.',
     caller: 'Lending contract for FIDC (nested in pledge)',
     txHash,
     sections: buildSections(
-      ['FIDC owns the whole of token ' + token, 'Lender is registered', 'Pledge lock = H(lending_addr, pledge_hash)' + computed(131)],
+      [
+        'The CCB Authority approved the Lending contract as a custodian',
+        'FIDC owns the whole of token ' + token,
+        'Lender is registered',
+        'Hold lock = H(lending_addr, pledge_hash)' + computed(131),
+      ],
       ['CCB note · owner FIDC'],
-      ['Pledge Note · lender Lender · token ' + token + ' · under the pledge lock'],
+      ['Hold Note · token ' + token + ' · under the hold lock'],
       ['FIDC CCB note nullifier' + computed(137)],
-      ['Pledge Note → FIDC, Lender', 'Loan terms → Lender', 'Details → Regulator'],
+      ['Hold Note → FIDC, Lender, Regulator', 'Holder, custodian, token and amount → Regulator'],
     ),
-    note: 'Nobody holds the CCB while it is pledged. Only the Lending contract can release it.',
+    note: 'Nobody holds the CCB while it is on hold. Only the Lending contract can redeem it. The Hold Note does not name the Lender or the terms.',
   }
   const advance: NestedEntry = {
     id: 'pledge-b',
@@ -294,7 +299,7 @@ function pledgeEntry(ctx: LogContext): TopEntry {
       ['Commitment note nullifier' + computed(149)],
       ['A note → FIDC', 'Remaining commitment → Lender, FIDC', 'Details → Regulator'],
     ),
-    note: 'Last nested call: pledge() commits, and the CCB is locked and the advance is paid together.',
+    note: 'Last nested call: pledge() commits, and the CCB is put on hold and the advance is paid together.',
   }
   return {
     id: 'pledge',
@@ -311,15 +316,15 @@ function pledgeEntry(ctx: LogContext): TopEntry {
         'Terms: loan_terms, CCB_addr, lender_addr',
         'fee = R$ ' + formatAmount(loanFee(amounts)) + ': a fixed amount, which the commitment of the Lender names',
         'Anchor block is before the maturity date, and the transaction expires before it',
-        'pledge_hash = H(money_addr, A, fee, maturity)' + computed(151),
+        'pledge_hash = H(money_addr, A, fee, maturity, lender)' + computed(151),
       ],
       [],
       ['Loan Note · owner FIDC · lender Lender · token ' + token + ' · principal R$ ' + formatAmount(amounts.A) + ' · fee R$ ' + formatAmount(loanFee(amounts))],
       [],
-      ['Loan Note → FIDC, Lender, Lending Authority'],
+      ['Loan Note → FIDC, Lender, Lending Authority', 'Loan terms → Lender'],
     ), ...receipt],
-    note: 'Opens one transaction. Nested calls: CCB pledge → draw_down. The Loan Note is the record of the loan. The Lending Authority receives it, and no authority receives this call.',
-    children: [ccbPledge, advance],
+    note: 'Opens one transaction. Nested calls: CCB hold → draw_down. The Loan Note is the record of the loan. The Lending Authority receives it, and no authority receives this call.',
+    children: [ccbHold, advance],
   }
 }
 
@@ -345,19 +350,19 @@ function redeemEntry(ctx: LogContext): TopEntry {
       ['R note → Lender', 'Change → FIDC', 'Details → Regulator'],
     ),
   }
-  const releasePledge: NestedEntry = {
+  const ccbRedeem: NestedEntry = {
     id: 'redeem-b',
     letter: 'b',
     visibilityItem: 'h6',
-    callName: 'CCB.release_pledge(fidc, lender, fidc, token_id, amount, pledge_hash) · CCB → FIDC',
+    callName: 'CCB.redeem(fidc, fidc, token_id, amount, pledge_hash) · CCB → FIDC',
     summary: 'CCB returned to FIDC. Phase 2 complete.',
     caller: 'Lending contract (nested in redeem)',
     txHash,
     sections: buildSections(
-      ['Rebuild the pledge lock from msg.sender and pledge_hash', 'The CCB goes to the pledger or to the Lender'],
-      ['Pledge Note · token ' + token],
+      ['Rebuild the hold lock from msg.sender and pledge_hash', 'The CCB goes to the address that the custodian names, which is registered'],
+      ['Hold Note · token ' + token],
       ['CCB note · owner FIDC'],
-      ['Pledge Note nullifier' + computed(163) + ' (stops a second release)'],
+      ['Hold Note nullifier' + computed(163) + ' (stops a second redeem)'],
       ['CCB note → FIDC', 'Details → Regulator'],
     ),
     note: 'redeem() commits: the Lender is paid and the CCB returns together.',
@@ -374,7 +379,7 @@ function redeemEntry(ctx: LogContext): TopEntry {
     txHash,
     sections: [...buildSections(
       [
-        'The caller has a Loan Note for this CCB and this Lender',
+        'The caller has a Loan Note for this CCB and this Lender, so the CCB goes to the caller',
         'R = principal + fee of the Loan Note = R$ ' + formatAmount(amounts.R),
         'Recompute pledge_hash' + computed(151),
       ],
@@ -383,8 +388,8 @@ function redeemEntry(ctx: LogContext): TopEntry {
       ['Loan Note nullifier' + computed(167) + ' (closes the loan)'],
       [],
     ), ...receipt],
-    note: 'Opens one transaction. Nested calls: money transfer → release_pledge. The amount is the same on each day.',
-    children: [repayAdvance, releasePledge],
+    note: 'Opens one transaction. Nested calls: money transfer → CCB redeem. The amount is the same on each day.',
+    children: [repayAdvance, ccbRedeem],
   }
 }
 

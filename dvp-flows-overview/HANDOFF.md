@@ -60,6 +60,11 @@ Phase 3 is the repayment at maturity (steps 8 to 10). Before 2026-12-13 the page
 steps, and the repayment was Phase 2 (`DECISIONS.md`, decisions 22 and 23). The prototype and the
 diagram had no Phase 2 of this kind.
 
+**The hold.** Before 2026-12-14 the CCB contract had a pledge (`pledge`, `release_pledge` and a Pledge Note
+that named the Lender). It now has a hold (`hold`, `redeem` and a Hold Note), and it does not know about
+the pledge (`DECISIONS.md`, decision 27). The business action is still a pledge: the FIDC calls
+`Lending.pledge` and `Lending.redeem`, and the state `Pledged` keeps its name.
+
 ---
 
 ## 1. Domain in one page
@@ -74,16 +79,16 @@ diagram had no Phase 2 of this kind.
 | CCB Registry | The name that the business side uses for "the ledger". On chain it is the set of contracts in this table. |
 | CCB Authority (Regulator of the CCB contract) | It can decrypt the notes and the events of the CCB contract. It does no action in these steps. It is only a viewer (section 8). |
 | Stablecoin Authority (Regulator of the Stablecoin contract) | It can decrypt the notes and the events of the Stablecoin contract. It does no action in these steps. It is only a viewer (section 8). |
-| CCB contract | The MultiToken contract that holds the private CCB notes and the Pledge Notes. Its functions are `approve_mint`, `mint_approved`, `transfer_private_to_private` and `burn_private`, and for Phase 2 `pledge` and `release_pledge`. |
+| CCB contract | The MultiToken contract that holds the private CCB notes and the Hold Notes. Its functions are `approve_mint`, `mint_approved`, `transfer_private_to_private` and `burn_private`, and for Phase 2 `hold` and `redeem`. It does not know about the pledge. A hold says only that a CCB is held for a custodian, and only a contract that the CCB Authority approved can be a custodian (`DECISIONS.md`, decision 27). |
 | Settlement contract | The contract that coordinates the trade. `settle_forward` and `settle_maturity` each run their nested private calls as one atomic transaction. |
-| Lending contract | The contract that coordinates the pledge and the redeem (`contracts/lending/`). `pledge` and `redeem` each run their nested private calls as one atomic transaction. It keeps one Loan Note for each open loan, and it sends that note to its Regulator, the Lending Authority. |
+| Lending contract | The contract that coordinates the pledge and the redeem (`contracts/lending/`). `pledge` and `redeem` each run their nested private calls as one atomic transaction. It is the custodian of each CCB that is on hold, and the CCB Authority approved it for that. It keeps one Loan Note for each open loan, and it sends that note to its Regulator, the Lending Authority. It sends the loan terms to the Lender at the pledge. |
 | Loan Note | The record of one loan, in the Lending contract: the Lender, the CCB, the principal (`A`) and the fee. `pledge` makes it, and `redeem` or the Lender's claim removes it. The FIDC, the Lender and the Lending Authority have the note (`DECISIONS.md`, decisions 25 and 26). |
 | Lending Authority | The Regulator of the Lending contract. It is an actor of its own, and not the CCB Authority or the Stablecoin Authority. It receives each Loan Note, and it can remove one. |
 | Stablecoin contract | The token contract that holds the private BRLx notes, the FIDC's allowance (the forward flow commitment) and the repayment that waits for the bearer. Its functions are `transfer_private_to_private`, `make_repayment` and `release_repayment`, and for the forward flow `set_allowance`, `cancel` and `draw_down`. The contracts and `docs/` call it the "money contract". |
 | BRLx | The BRL stablecoin. The page shows it as `R$`. |
 | Forward flow commitment, or allowance `C` | In Phase 0, the FIDC locks up to `C` BRLx in a note for the SCD, under the lock `H(settlement_addr, criteria_hash)`. The SCD can draw from it only through the Settlement contract, for loans that meet the criteria, at the price `P`. The criteria must name the CCB contract, so that `criteria_hash` binds its address (`DECISIONS.md`, item 10). |
 | Lender's commitment `LC` | In Phase 0, the Lender locks up to `LC` BRLx in a note for the FIDC, under the lock `H(lending_addr, criteria_hash)`. The FIDC can draw from it only through the Lending contract, for the advance `A` on a CCB that it pledges in the same transaction. |
-| Pledge Note | The pledged CCB. `pledge` takes the whole CCB out of the FIDC's balance and makes one note in the CCB contract, under the lock `H(lending_addr, pledge_hash)`. Only the Lending contract can release it, to the FIDC (the redeem) or to the Lender (after the maturity date). The FIDC, the Lender and the CCB Authority have the note. |
+| Hold Note | The CCB on hold. `hold` takes the whole CCB out of the FIDC's balance and makes one note in the CCB contract, under the lock `H(lending_addr, pledge_hash)`. The note has the token id, the amount, a secret and the lock. It does not name the Lender. Only the Lending contract, which is the custodian, can redeem it, to the FIDC (the redeem) or to the Lender (after the maturity date). The FIDC, the Lender and the CCB Authority have the note. |
 | Advance `A`, redemption `R` | The FIDC receives `A` for the pledged CCB and pays `R` to get it back. `A` is less than the face value `F`. `R` is `A` and a fixed fee. The fee is an amount of money: it is not a percentage, and it does not change with time. |
 | Nullifier | A public marker that a private note or approval was consumed. It prevents a second mint and a second claim. The CCB contract has `approved` and `minted`. The Stablecoin contract has the repayment marker and `claimed`. There is no "burnt" nullifier. The burn sets the CCB balance to zero, and `claimed` prevents a second claim. |
 
@@ -133,20 +138,28 @@ From top to bottom:
    - The second row shows "Step n / 10", the phase, "Next step" and "Back", and the Business and On-chain
      summaries. The On-chain summary reflects the selected viewers.
 2. The Business Flow lane has the "Off-chain" tag. Debtor, SCD, FIDC, and Lender sit above the CCB
-   Registry. In Phase 2 each arrow is between the FIDC and the Lender, and the CCB Registry has no
-   arrow. Action buttons appear on the current arrow. The colored outcome labels in steps 3, 5, 7
+   Registry. The Lender box is on screen in Phase 2 only. The other boxes do not move when it appears.
+   In Phase 2 each arrow is between the FIDC and the Lender, and the CCB Registry has no arrow. Action buttons appear on the current arrow. The colored outcome labels in steps 3, 5, 7
    and 10 show the CCB and money transfers.
 3. The On-chain Flow lane has two rows of boxes and three state panels.
+   - The Lender party box, the Lending contract box, the "Lender Loan Terms" panel, the Lender rows
+     of the two other state panels and the "Lender" and "Lending Authority" viewer buttons are on
+     screen in Phase 2 only. A viewer that has no button keeps its selection: it is still selected
+     or not selected when its button is on screen again. "Outsider" clears it as it clears each
+     other viewer.
    - Party boxes (Debtor, SCD, FIDC, Lender) show a BRLx note and CCB ownership. The CCB line shows the
      shortened `token_id` for the holder and a dash for the other parties, subject to the selected
-     viewers. While the CCB is pledged, the CCB line of the FIDC reads "pledged".
+     viewers. While the CCB is pledged, the CCB line of the FIDC reads "on hold".
    - The CCB, Settlement, Lending, and Stablecoin contracts sit below the party boxes. Two state panels
      sit beside the CCB and Stablecoin contracts, with an arrow pointing from each contract to its
      panel. The Lending contract has no room beside it. Its state panel is in the top right corner,
      to the right of the Lender and above the Stablecoin panel, and it has no arrow.
-   - "CCB contract state" shows the token ID, party ownership, the pledge, and nullifiers. "Stablecoin
-     contract state" shows balances, pending amounts, held funds, and nullifiers.
-   - "Lending contract state" shows the loan record, which is one Loan Note. It has four rows: "Loan"
+   - "CCB contract state" shows the token ID, party ownership, the hold, and nullifiers. "Stablecoin
+     contract state" shows balances, pending amounts, and nullifiers. It has no row for the repayment
+     that is held for the bearer (`held`): the page keeps that amount in its state and does not show
+     it.
+   - "Lender Loan Terms" shows the loan record, which is one Loan Note. It is the state panel of the
+     Lending contract. It has four rows: "Loan"
      ("Lender to FIDC"), "Principal" (`A`), "Fee" (the fixed fee) and "Owed" (`R`, the principal and
      the fee). The note holds the principal and the fee, and it is never changed. Each row shows a
      dash while no loan is open.
@@ -201,11 +214,11 @@ table refer to them.
 | On-chain | `f5` | Settlement contract | Stablecoin | call | money transfer · R$ 10,000 · SCD to Debtor |
 | On-chain | `f6` | Settlement contract | CCB | call | CCB transfer · SCD to FIDC |
 | On-chain | `h1` | FIDC | Lending contract | call | `pledge` |
-| On-chain | `h2` | Lending contract | CCB | call | `pledge` · CCB locked |
+| On-chain | `h2` | Lending contract | CCB | call | `hold` · CCB on hold |
 | On-chain | `h3` | Lending contract | Stablecoin | call | `draw_down` · R$ 8,800 · Lender's commitment to FIDC |
 | On-chain | `h4` | FIDC | Lending contract | call | `redeem` |
 | On-chain | `h5` | Lending contract | Stablecoin | call | money transfer · R$ 8,888 · FIDC to Lender |
-| On-chain | `h6` | Lending contract | CCB | call | `release_pledge` · CCB to FIDC |
+| On-chain | `h6` | Lending contract | CCB | call | `redeem` · CCB to FIDC |
 | On-chain | `g7` | Debtor | Stablecoin | call | `make_repayment` |
 | On-chain | `g8` | FIDC | Settlement contract | call | `settle_maturity` |
 | On-chain | `g9` | Settlement contract | CCB | call | `burn_private` |
@@ -230,7 +243,7 @@ not draw them, and this is intended.
 | `allowance` | natural number | C | The commitment that the FIDC funded, locked for the SCD through the Settlement contract. The start value is `C` because `set_allowance` ran before the page starts. |
 | `credit` | natural number | LC | The commitment that the Lender funded, locked for the FIDC through the Lending contract. The start value is `LC` because the Lender's `set_allowance` ran before the page starts. |
 | `held` | natural number | 0 | The repayment that the Stablecoin contract holds for the bearer of the CCB. |
-| `ccb` | {None, FIDC, Pledged, Burnt} | None | The holder of the CCB at the end of each transaction. The SCD holds it only inside `settle_forward`. `Pledged` means that the CCB is in a Pledge Note and nobody holds it. |
+| `ccb` | {None, FIDC, Pledged, Burnt} | None | The holder of the CCB at the end of each transaction. The SCD holds it only inside `settle_forward`. `Pledged` means that the CCB is in a Hold Note and nobody holds it. |
 | `nullifiers` | a subset of {approved, minted, repayMarker, claimed} | {} | The public nullifiers emitted up to now. `approved` and `minted` are in the CCB contract. `repayMarker` and `claimed` are in the Stablecoin contract. |
 | `cancelled` | boolean | FALSE | The FIDC cancelled what was left of the commitment. |
 | `matured` | boolean | FALSE | The maturity date of the loan has passed. |
@@ -243,8 +256,8 @@ The page shows the state in these places:
 | "Balance" column of Debtor, SCD, FIDC and Lender | `bal` |
 | "Pending" column of the FIDC | `allowance`, or 0 if `cancelled` |
 | "Pending" column of the Lender | `credit` |
-| "Held for bearer" row | `held` |
-| CCB state rows | `ccb`, and the nullifiers `approved` and `minted`. The "Pledged" row reads "FIDC to Lender" while `ccb = Pledged`, and a dash in the other states. |
+| No row (the "Held for bearer" row was removed) | `held` |
+| CCB state rows | `ccb`, and the nullifiers `approved` and `minted`. The "On hold" row reads "FIDC, for Lending" while `ccb = Pledged`, and a dash in the other states. |
 | "Nullifiers" row of the Stablecoin state | `claimed`. The page does not show the repayment marker. |
 | Nowhere | `matured`. The page does not show the maturity date (`DECISIONS.md`, decision 21). The selection of Phase 3 is the sign that the date has passed. |
 
@@ -277,10 +290,10 @@ actions 2, 4, 6 and 9. The step numbers are the numbers that the UI shows.
 | 2 | 1 | The SCD executes at the Registry (`sToR`) | `Settlement.settle_forward(terms, remaining, nonce)` (`f2`) | SCD | opens transaction T1 |
 | 3 (atomic, result of 2) | 1 | CCB minted (`rToS`), CCB assigned (`sToF`), purchase price `P` (`fToS`), loan disbursed `L` (`sToD`) | (a) `Stablecoin.transfer_private_to_private` from SCD to Debtor (`f5`), (b) `CCB.mint_approved` (`f3`), (c) `Stablecoin.draw_down` (`f4`), (d) `CCB.transfer_private_to_private` from SCD to FIDC (`f6`) | Settlement contract, nested in `settle_forward` | inside T1, all or nothing |
 | none | none | The user must select the Phase 2 button before the page offers step 4. No time passes | none | none | no transaction |
-| 4 | 2 | The FIDC pledges the CCB as collateral to the Lender (`fToLp`) | `Lending.pledge(terms, remaining, nonce)` (`h1`) | FIDC as holder | opens transaction T2 |
-| 5 (atomic, result of 4) | 2 | CCB pledged (`fPledge`), advance `A` (`lToF`) | (a) `CCB.pledge` (`h2`), (b) `Stablecoin.draw_down` (`h3`) | Lending contract, nested in `pledge` | inside T2, all or nothing |
+| 4 | 2 | The FIDC pledges the CCB as collateral to the Lender (`fToLp`) | `Lending.pledge(terms, fee, remaining, nonce)` (`h1`) | FIDC as holder | opens transaction T2 |
+| 5 (atomic, result of 4) | 2 | CCB pledged (`fPledge`), advance `A` (`lToF`) | (a) `CCB.hold` (`h2`), (b) `Stablecoin.draw_down` (`h3`) | Lending contract, nested in `pledge` | inside T2, all or nothing |
 | 6 | 2 | The FIDC redeems the CCB from the Lender (`fToLr`) | `Lending.redeem(terms, nonce)` (`h4`) | FIDC as pledger | opens transaction T3 |
-| 7 (atomic, result of 6) | 2 | Advance and fee `R` paid to the Lender (`fToL`), CCB returned (`lToFc`) | (a) `Stablecoin.transfer_private_to_private` from FIDC to Lender (`h5`), (b) `CCB.release_pledge` (`h6`) | Lending contract, nested in `redeem` | inside T3, all or nothing |
+| 7 (atomic, result of 6) | 2 | Advance and fee `R` paid to the Lender (`fToL`), CCB returned (`lToFc`) | (a) `Stablecoin.transfer_private_to_private` from FIDC to Lender (`h5`), (b) `CCB.redeem` (`h6`) | Lending contract, nested in `redeem` | inside T3, all or nothing |
 | none | none | The user must select the Phase 3 button before the page offers step 8. Its first selection is also the moment at which the maturity date passes (A4b) | none | time, not a party | no transaction |
 | 8 | 3 | The Debtor repays R$ 11,000 at maturity to the Registry (`dToR`) | `Stablecoin.make_repayment(F, lock)` (`g7`) | Debtor | its own transaction, which cannot be cancelled |
 | 9 | 3 | The FIDC settles at maturity at the Registry (`fToR`) | `Settlement.settle_maturity(terms, nonce)` (`g8`) | FIDC as holder | opens transaction T4 |
@@ -322,14 +335,17 @@ actions 2, 4, 6 and 9. The step numbers are the numbers that the UI shows.
 - Guard: `pc = Settled`, `ccb = FIDC`, `¬matured`, `credit ≥ A`. The UI also needs the Phase 2 button
   to be selected.
 - `Lending.pledge` reads the terms (`loan_terms`, `CCB_addr`, `lender_addr`) and the fee. It computes
-  `A` from the face value of the CCB and builds the pledge hash from the money contract, `A`, the fee
-  and the maturity date. It makes the transaction expire before the maturity date. It makes the Loan
+  `A` from the face value of the CCB and builds the pledge hash from the money contract, `A`, the fee,
+  the maturity date and the Lender. It makes the transaction expire before the maturity date. It makes the Loan
   Note, with `A` and the fee. The FIDC names the fee, and the Lender's commitment decides it. The
   criteria of the commitment name the fee, so a pledge with a different fee draws no advance. Its
   nested calls check these conditions:
-  - `CCB.pledge` needs the caller of `Lending.pledge` to own the whole CCB of `token_id`. It takes the
-    CCB out of that balance and makes the Pledge Note, which names the Lender, under the lock
-    `H(lending_addr, pledge_hash)`. It sends the Lender the loan terms.
+  - `CCB.hold` needs its caller, the Lending contract, to be a custodian that the CCB Authority
+    approved. It needs the caller of `Lending.pledge` to own the whole CCB of `token_id`, and the Lender
+    to be registered. It takes the CCB out of that balance and makes the Hold Note under the lock
+    `H(lending_addr, pledge_hash)`. The note does not name the Lender. The CCB contract sends the note
+    to the FIDC, to the Lender and to the CCB Authority. It does not have the loan terms of the
+    pledge: the Lending contract sends them to the Lender.
   - `draw_down` checks that the lock of the Lender's commitment is `H(lending_addr, criteria_hash)`,
     where the criteria name the CCB contract, the money contract and the face value. It needs
     `credit ≥ A`.
@@ -346,15 +362,16 @@ actions 2, 4, 6 and 9. The step numbers are the numbers that the UI shows.
 - `Lending.redeem` removes the Loan Note of the caller. `R` is the principal and the fee of the note.
   The amount does not change with time. The nested calls check these conditions:
   - The money transfer needs the FIDC's notes to cover `R`.
-  - `release_pledge` finds the Pledge Note only under the lock `H(lending_addr, pledge_hash)`, and
-    gives the CCB to the pledger. The caller of `Lending.redeem` must be the pledger.
+  - `CCB.redeem` finds the Hold Note only under the lock `H(lending_addr, pledge_hash)`, and gives
+    the CCB to the address that the Lending contract names, which must be registered. `Lending.redeem`
+    names its caller, which must be the pledger: it must have the open Loan Note.
 - Effect: `bal[FIDC] −= R`, `bal[Lender] += R`, `ccb := FIDC`, `pc := Redeemed`.
 - The Lender needs no action in Phase 2. It set its commitment in Phase 0.
 
 **A3c, the Lender takes the CCB** (the contracts have it, and the page and the page model do not)
 
 - `Lending.claim_collateral` works only after the maturity date and only for the Lender that the
-  Pledge Note names. `release_pledge` then gives the CCB to the Lender, which collects the repayment
+  Loan Note names. `CCB.redeem` then gives the CCB to the Lender, which collects the repayment
   with `settle_maturity` as the holder. The protocol model has this case.
 
 **A4b, Mature** (the maturity date passes; this is time, not a call of a party)
@@ -400,7 +417,7 @@ actions 2, 4, 6 and 9. The step numbers are the numbers that the UI shows.
 | start | 2,000 | 15,000 | 1,000 | 0 | 100,000 | 40,000 | 0 | none | none |
 | 1 | 2,000 | 15,000 | 1,000 | 0 | 100,000 | 40,000 | 0 | none | approved |
 | 2 and 3 | 12,000 | 15,091.74 | 1,000 | 0 | 89,908.26 | 40,000 | 0 | FIDC | approved, minted |
-| 4 and 5 | 12,000 | 15,091.74 | 9,800 | 0 | 89,908.26 | 31,200 | 0 | none (pledged, FIDC to Lender) | approved, minted |
+| 4 and 5 | 12,000 | 15,091.74 | 9,800 | 0 | 89,908.26 | 31,200 | 0 | none (on hold: "FIDC, for Lending") | approved, minted |
 | 6 and 7 | 12,000 | 15,091.74 | 912 | 8,888 | 89,908.26 | 31,200 | 0 | FIDC | approved, minted |
 | 8 | 1,000 | 15,091.74 | 912 | 8,888 | 89,908.26 | 31,200 | 11,000 | FIDC | approved, minted, and the repayment marker (which the UI does not show) |
 | 9 and 10 | 1,000 | 15,091.74 | 11,912 | 8,888 | 89,908.26 | 31,200 | 0 | none (the burn set the balance to 0) | approved, minted, the repayment marker, claimed |
@@ -486,21 +503,21 @@ Authority.
 | money transfer from SCD to Debtor (`f5`) | SCD, Debtor, Stablecoin Authority |
 | CCB transfer from SCD to FIDC (`f6`) | SCD, FIDC, CCB Authority |
 | `Lending.pledge` (`h1`) | FIDC |
-| `CCB.pledge` (`h2`) | FIDC, Lender, CCB Authority |
+| `CCB.hold` (`h2`) | FIDC, Lender, CCB Authority |
 | `draw_down` of the advance (`h3`) | FIDC, Lender, Stablecoin Authority |
 | `Lending.redeem` (`h4`) | FIDC |
 | money transfer from FIDC to Lender (`h5`) | FIDC, Lender, Stablecoin Authority |
-| `release_pledge` (`h6`) | FIDC, Lender, CCB Authority |
+| `CCB.redeem` (`h6`) | FIDC, Lender, CCB Authority |
 | `make_repayment` (`g7`) | Debtor, Stablecoin Authority |
 | `settle_maturity` (`g8`) | FIDC |
 | `burn_private` (`g9`) | FIDC, CCB Authority |
 | `release_repayment` (`g10`) | FIDC, Stablecoin Authority |
 | CCB state: `token_id`, nullifiers | Debtor, SCD, FIDC, Lender, CCB Authority |
 | CCB state: holder rows, and the CCB line of a party box | that party, CCB Authority |
-| CCB state: the "Pledged" row, and the word "pledged" in the FIDC party box | FIDC, Lender, CCB Authority |
+| CCB state: the "On hold" row, and the words "on hold" in the FIDC party box | FIDC, Lender, CCB Authority |
 | Lending state: the four rows of the loan record | FIDC, Lender, Lending Authority |
 | Stablecoin state: party rows, and the BRLx line of a party box | that party, Stablecoin Authority |
-| Stablecoin state: Held for bearer | Debtor, FIDC, Stablecoin Authority |
+| Stablecoin state: Held for bearer (not on the page; the runner still uses this rule) | Debtor, FIDC, Stablecoin Authority |
 | Stablecoin state: Nullifiers (`claimed`) | FIDC, Stablecoin Authority |
 | Outsider | only that transactions exist |
 
@@ -509,11 +526,18 @@ The page must keep two privacy properties.
 - The Debtor never sees which party holds its CCB. So the Debtor sees no FIDC identity, no `f6`, no
   `g8`, `g9` or `g10`, and no FIDC rows.
 - The Debtor and the SCD never see that the CCB was pledged. So they see none of `h1` to `h6`, no
-  "Pledged" row, no loan record, no Lender rows, and no highlight of a box at steps 4 to 7. A FIDC holder row that the SCD could see does not exist. The SCD
+  "On hold" row, no loan record, no Lender rows, and no highlight of a box at steps 4 to 7. A FIDC holder row that the SCD could see does not exist. The SCD
   sees its own holder row only.
 
-The Lender sees `h2` and `h6` because it has the Pledge Note. It reads the note at the pledge, and it
-sees the nullifier of the note at the release. The Lender and the Lending Authority see the loan record
+The Lender sees `h2` and `h6` because it has the Hold Note. It reads the note at the pledge, and it
+sees the nullifier of the note at the redeem. The CCB Authority sees `h2` and `h6` because the CCB
+contract sends it the Hold Note and the events `Held` (the holder, the custodian, the `token_id`, the
+amount and the lock) and `HoldRedeemed`. So it reads that the CCB of the FIDC is on hold for the Lending
+contract. It does not read the Lender or the loan terms from the hold: the Hold Note and `Held` name
+neither, and the Lending contract sends the loan terms to the Lender only. The lock is a hash that
+includes the Lender, so the CCB Authority can find the Lender if it tests each Registrant against the
+lock. The CCB Authority has the
+five loan values from `approve_mint` (A1). The Lender and the Lending Authority see the loan record
 because the Lending contract delivers the Loan Note to the pledger, to the Lender and to its Regulator. The table gives the Lender the `token_id` at each step.
 In the live demo the Lender has it only from the pledge.
 
@@ -532,8 +556,8 @@ is the PXE of the caller, on the client side.
 |---|---|---|---|---|
 | 1 | Debtor | `CCB::approve_mint` | one row, "×3" | rollup |
 | 2 (with 3) | SCD | `Settlement::settle_forward`, `Stablecoin::transfer_private_to_private`, `CCB::mint_approved`, `Stablecoin::draw_down`, `CCB::transfer_private_to_private` | one row, "×7" | rollup |
-| 4 (with 5) | FIDC | `Lending::pledge`, `CCB::pledge`, `Stablecoin::draw_down` | one row, "×5" | rollup |
-| 6 (with 7) | FIDC | `Lending::redeem`, `Stablecoin::transfer_private_to_private`, `CCB::release_pledge` | one row, "×5" | rollup |
+| 4 (with 5) | FIDC | `Lending::pledge`, `CCB::hold`, `Stablecoin::draw_down` | one row, "×5" | rollup |
+| 6 (with 7) | FIDC | `Lending::redeem`, `Stablecoin::transfer_private_to_private`, `CCB::redeem` | one row, "×5" | rollup |
 | 8 | Debtor | `Stablecoin::make_repayment` | one row, "×3" | rollup |
 | 9 (with 10) | FIDC | `Settlement::settle_maturity`, `CCB::burn_private`, `Stablecoin::release_repayment` | one row, "×5" | rollup |
 
@@ -609,7 +633,7 @@ The protocol model includes these cases that the page does not show:
 - a pledge that the FIDC does not redeem, so that the Lender takes the CCB after the maturity date and
   collects the repayment, and a redeem after the maturity date;
 - the powers of the Regulator: freeze, force transfer, `force_release_repayment` and
-  `force_release_pledge`.
+  `force_redeem` of the CCB contract.
 
 It does not include an expiry of the commitment, or a late or partial repayment. Nothing on-chain can
 make the Debtor deposit, and a deposit is all of `F` or nothing.

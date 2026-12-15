@@ -63,11 +63,16 @@ switch (process.argv[2]) {
         })),
       }),
     );
+    await command(
+      assetAuthorities.ccb,
+      'custodian',
+      'Ensure the Lending contract is an approved custodian of the CCB',
+    );
     await together(actors, (who) =>
       command(who, 'verify', 'Check registration on CCB and BRLx'),
     );
     console.log(
-      'Deployed contracts and registered seven actors.' + total(),
+      'Deployed contracts, registered seven actors and approved the Lending contract as a custodian.' + total(),
       manifest,
     );
     break;

@@ -136,8 +136,17 @@ function normalize(text: string): string {
   return text.replace(/\s+/g, ' ').trim()
 }
 
+const BOXES_OF_EVERY_PHASE = ['CCB Registry', 'Debtor', 'FIDC', 'SCD']
+
+function boxesAtN(n: number): string[] {
+  return n >= 4 && n <= 7 ? [...BOXES_OF_EVERY_PHASE, 'Lender'].sort() : BOXES_OF_EVERY_PHASE
+}
+
 function assertLaneAtN(n: number, routeOn: boolean) {
   const laneEl = lane()
+
+  const boxes = Array.from(laneEl.querySelectorAll('[data-box]'), (b) => b.getAttribute('data-box')).sort()
+  expect(boxes, `boxes at n=${n}`).toEqual(boxesAtN(n))
 
   const litPaths = Array.from(laneEl.querySelectorAll('path[data-arrow-state="lit"]'))
   const litKeys = litPaths.map((p) => p.getAttribute('data-arrow')).sort()
@@ -201,7 +210,7 @@ function assertLaneAtN(n: number, routeOn: boolean) {
 }
 
 describe('the lane header and boxes', () => {
-  it('shows the heading, the Off-chain tag and the five boxes', () => {
+  it('shows the heading, the Off-chain tag and the four boxes of Phase 1, without the Lender', () => {
     render(<App />)
     const laneEl = lane()
     const scoped = within(laneEl)
@@ -214,17 +223,34 @@ describe('the lane header and boxes', () => {
     expect(scoped.queryByText('Pending commit')).not.toBeInTheDocument()
 
     const boxEls = laneEl.querySelectorAll('[data-box]')
-    expect(boxEls.length).toBe(5)
+    expect(boxEls.length).toBe(4)
     const values = Array.from(boxEls).map((b) => b.getAttribute('data-box')).sort()
-    expect(values).toEqual(['CCB Registry', 'Debtor', 'FIDC', 'Lender', 'SCD'])
+    expect(values).toEqual(['CCB Registry', 'Debtor', 'FIDC', 'SCD'])
+    expect(scoped.queryByText('Lender')).not.toBeInTheDocument()
     for (const box of Array.from(boxEls)) {
       expect(normalize(box.textContent ?? '')).toBe(box.getAttribute('data-box'))
     }
   })
 
-  it('puts Debtor, SCD, FIDC and Lender in one row, in that order, above the CCB Registry and inside the canvas', () => {
+  it('in Phase 2, puts Debtor, SCD, FIDC and Lender in one row, in that order, above the CCB Registry and inside the canvas', async () => {
+    const user = userEvent.setup()
     render(<App />)
     const laneEl = lane()
+    const placeInPhase1 = (name: string) => laneEl.querySelector<HTMLElement>(`[data-box="${name}"]`)!.style.cssText
+    const placesInPhase1 = Object.fromEntries(BOXES_OF_EVERY_PHASE.map((name) => [name, placeInPhase1(name)]))
+    await user.click(next())
+    await closeProveModal(user)
+    await user.click(next())
+    await closeProveModal(user)
+    await user.click(phase2())
+    assertLaneAtN(4, true)
+    for (const name of BOXES_OF_EVERY_PHASE) {
+      const style = laneEl.querySelector<HTMLElement>(`[data-box="${name}"]`)!.style
+      const withoutTheBorder = (css: string) => css.replace(/border[^;]*;/g, '')
+      expect(withoutTheBorder(style.cssText), `${name} does not move when the Lender appears`).toBe(
+        withoutTheBorder(placesInPhase1[name]),
+      )
+    }
     const boxOf = (name: string) => laneEl.querySelector<HTMLElement>(`[data-box="${name}"]`)!
     const left = (name: string) => Number.parseFloat(boxOf(name).style.left)
     const top = (name: string) => Number.parseFloat(boxOf(name).style.top)

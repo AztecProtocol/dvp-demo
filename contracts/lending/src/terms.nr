@@ -31,9 +31,11 @@ pub fn lending_criteria(ccb: AztecAddress, money: AztecAddress, face: u128, fee:
     )
 }
 
-pub fn pledge_hash(money: AztecAddress, principal: u128, fee: u128, maturity: u64) -> Field {
+/// What the lock of a pledged CCB holds. The CCB contract does not record the Lender of a hold, so this hash is
+/// the only thing that ties the collateral to one Lender: a Loan Note of another Lender cannot end the hold.
+pub fn pledge_hash(money: AztecAddress, principal: u128, fee: u128, maturity: u64, lender: AztecAddress) -> Field {
     poseidon2_hash_with_separator(
-        [money.to_field(), principal as Field, fee as Field, maturity as Field],
+        [money.to_field(), principal as Field, fee as Field, maturity as Field, lender.to_field()],
         DOM_SEP__PLEDGE_TERMS,
     )
 }
@@ -59,7 +61,7 @@ impl PledgeTerms {
     }
 
     pub fn pledge_hash_for_a_principal(self, principal: u128, fee: u128) -> Field {
-        pledge_hash(self.loan.money, principal, fee, self.loan.maturity)
+        pledge_hash(self.loan.money, principal, fee, self.loan.maturity, self.lender)
     }
 }
 
@@ -108,23 +110,25 @@ mod tests {
     }
 
     #[test]
-    fn the_pledge_hash_changes_with_each_of_its_four_values() {
-        let base = pledge_hash(address(3), 80, 8, 1000);
+    fn the_pledge_hash_changes_with_each_of_its_five_values() {
+        let base = pledge_hash(address(3), 80, 8, 1000, address(7));
 
-        assert(base != pledge_hash(address(4), 80, 8, 1000));
-        assert(base != pledge_hash(address(3), 79, 8, 1000));
-        assert(base != pledge_hash(address(3), 80, 9, 1000));
-        assert(base != pledge_hash(address(3), 80, 8, 1001));
+        assert(base != pledge_hash(address(4), 80, 8, 1000, address(7)));
+        assert(base != pledge_hash(address(3), 79, 8, 1000, address(7)));
+        assert(base != pledge_hash(address(3), 80, 9, 1000, address(7)));
+        assert(base != pledge_hash(address(3), 80, 8, 1001, address(7)));
+        assert(base != pledge_hash(address(3), 80, 8, 1000, address(9)));
     }
 
     #[test]
-    fn the_pledge_hash_follows_the_face_value_the_fee_and_the_maturity_date_of_the_loan() {
+    fn the_pledge_hash_follows_the_face_value_the_fee_the_maturity_date_and_the_lender_of_the_loan() {
         let hash = terms(2, 7, 120, 1000).pledge_hash_for_the_advance(8);
 
         assert(hash != terms(2, 7, 200, 1000).pledge_hash_for_the_advance(8));
         assert(hash != terms(2, 7, 120, 1000).pledge_hash_for_the_advance(9));
         assert(hash != terms(2, 7, 120, 1001).pledge_hash_for_the_advance(8));
-        assert_eq(hash, terms(8, 9, 120, 1000).pledge_hash_for_the_advance(8));
+        assert(hash != terms(2, 9, 120, 1000).pledge_hash_for_the_advance(8));
+        assert_eq(hash, terms(8, 7, 120, 1000).pledge_hash_for_the_advance(8));
         assert_eq(hash, terms(2, 7, 120, 1000).pledge_hash_for_a_principal(96, 8));
     }
 }

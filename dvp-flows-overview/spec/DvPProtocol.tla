@@ -27,7 +27,9 @@ CONSTANTS
   Fee,
   FeeChoices,
   LenderCommitment,
-  PledgeTo
+  Custodians,
+  Approvable,
+  RedeemTo
 
 Parties   == {"Debtor", "SCD", "FIDC", "Other", "Regulator"} \cup Lenders
 Addresses == Parties \cup {"Settlement", "Lending"}
@@ -57,7 +59,8 @@ ASSUME /\ {L, F, P} \subseteq Amounts /\ Amounts \subseteq Nat
        /\ Freezable \subseteq Parties \ {"Regulator"}
        /\ RegulatorActs \in BOOLEAN /\ PublicFeePayer \in BOOLEAN
        /\ TransferAmounts \subseteq Nat
-       /\ Lenders \subseteq {"Lender"} /\ PledgeTo \subseteq Parties
+       /\ Lenders \subseteq {"Lender"} /\ RedeemTo \subseteq Parties
+       /\ Custodians \subseteq Addresses /\ Approvable \subseteq Addresses
        /\ A \in Nat /\ LenderCommitment \in Nat
        /\ FeeChoices \subseteq Nat /\ Fee \in FeeChoices
        /\ Lenders = {} => LenderCommitment = 0
@@ -84,11 +87,12 @@ VARIABLES
   approvals,
   mintedNul,
   holder,
-  pledge,
+  hold,
   credit,
   redeemed,
   seized,
   frozenInCcb,
+  custodians,
   matured,
   mints,
   mintedTo,
@@ -105,9 +109,9 @@ VARIABLES
   loanRec
 
 moneyVars == <<bal, pending, allowance, allowanceLive, deposits, claimed, credit>>
-ccbVars   == <<approvals, mintedNul, holder, pledge, redeemed, seized>>
-pledgeVars == <<pledge, redeemed, seized>>
-regVars   == <<frozenInMoney, frozenInCcb>>
+ccbVars   == <<approvals, mintedNul, holder, hold, redeemed, seized>>
+holdVars  == <<hold, redeemed, seized>>
+regVars   == <<frozenInMoney, frozenInCcb, custodians>>
 origHist  == <<mints, mintedTo, ccbTo, viaSettlement, released, drawn>>
 matHist   == <<payouts, paidTo, lastHolder, forced, leak>>
 lendVars  == <<loanRec>>
@@ -115,9 +119,8 @@ vars      == <<moneyVars, ccbVars, regVars, matured, origHist, matHist, caller, 
 
 NoParty == "None"
 
-PledgeOf(p, lender, releaser, funded) ==
-  [pledger |-> p, lender |-> lender, releaser |-> releaser, funded |-> funded]
-NoPledge == PledgeOf(NoParty, NoParty, NoParty, FALSE)
+HoldOf(h, custodian) == [holder |-> h, custodian |-> custodian]
+NoHold == HoldOf(NoParty, NoParty)
 
 LoanOf(p, lender, fee) == [open |-> TRUE, pledger |-> p, lender |-> lender, fee |-> fee]
 NoLoan == [open |-> FALSE, pledger |-> NoParty, lender |-> NoParty, fee |-> 0]
@@ -135,9 +138,10 @@ Init ==
   /\ allowanceLive = (Funding = "Allowance")
   /\ deposits = {} /\ claimed = {}
   /\ frozenInMoney = {} /\ frozenInCcb = {}
+  /\ custodians = Custodians
   /\ approvals = {} /\ mintedNul = {}
   /\ holder = [l \in Loans |-> "None"]
-  /\ pledge = [l \in Loans |-> NoPledge]
+  /\ hold = [l \in Loans |-> NoHold]
   /\ credit = LenderCommitment
   /\ redeemed = {} /\ seized = {}
   /\ matured = {}
@@ -163,7 +167,7 @@ ApproveMint(a) ==
   /\ a \notin approvals
   /\ approvals' = approvals \cup {a}
   /\ caller' = "Debtor"
-  /\ UNCHANGED <<mintedNul, holder, pledgeVars, moneyVars, regVars, matured, origHist, matHist>>
+  /\ UNCHANGED <<mintedNul, holder, holdVars, moneyVars, regVars, matured, origHist, matHist>>
 
 WithdrawApproval(l) ==
   /\ l \in Withdrawals
@@ -171,7 +175,7 @@ WithdrawApproval(l) ==
   /\ l \notin mintedNul
   /\ mintedNul' = mintedNul \cup {l}
   /\ caller' = "Debtor"
-  /\ UNCHANGED <<approvals, holder, pledgeVars, moneyVars, regVars, matured, origHist, matHist>>
+  /\ UNCHANGED <<approvals, holder, holdVars, moneyVars, regVars, matured, origHist, matHist>>
 
 HasApproval(l, r, e, a) ==
   \E m \in approvals :
@@ -189,7 +193,7 @@ DirectMint(c, l, r, a) ==
   /\ mintedTo' = [mintedTo EXCEPT ![l] = r]
   /\ ccbTo' = [ccbTo EXCEPT ![l] = r]
   /\ caller' = c
-  /\ UNCHANGED <<approvals, pledgeVars, moneyVars, regVars, matured, viaSettlement, released, drawn, matHist>>
+  /\ UNCHANGED <<approvals, holdVars, moneyVars, regVars, matured, viaSettlement, released, drawn, matHist>>
 
 TransferCCB(c, l, to) ==
   /\ holder[l] \in Parties
@@ -198,7 +202,7 @@ TransferCCB(c, l, to) ==
   /\ holder[l] \notin frozenInCcb                   \* freeze:ccb-transfer
   /\ holder' = [holder EXCEPT ![l] = to]
   /\ caller' = c
-  /\ UNCHANGED <<approvals, mintedNul, pledgeVars, moneyVars, regVars, matured, origHist, matHist>>
+  /\ UNCHANGED <<approvals, mintedNul, holdVars, moneyVars, regVars, matured, origHist, matHist>>
 
 BurnCCB(c, l) ==
   /\ holder[l] = c                                  \* auth:ccb-burn
@@ -206,7 +210,7 @@ BurnCCB(c, l) ==
   /\ holder' = [holder EXCEPT ![l] = "Burnt"]
   /\ lastHolder' = [lastHolder EXCEPT ![l] = holder[l]]
   /\ caller' = c
-  /\ UNCHANGED <<approvals, mintedNul, pledgeVars, moneyVars, regVars, matured, origHist, payouts, paidTo, forced, leak>>
+  /\ UNCHANGED <<approvals, mintedNul, holdVars, moneyVars, regVars, matured, origHist, payouts, paidTo, forced, leak>>
 
 -----------------------------------------------------------------------------
 
@@ -335,7 +339,7 @@ SettleOrigination(taker, ccbAddr, loan, loanAmount, fidc, price) ==
   /\ bal[taker] >= loanAmount                        \* pay:own-funds
   /\ bal' = [bal EXCEPT ![taker] = @ + price - loanAmount, !["Debtor"] = @ + loanAmount]  \* pay:debtor
   /\ caller' = taker
-  /\ UNCHANGED <<approvals, deposits, claimed, credit, pledgeVars, regVars, matured, matHist>>
+  /\ UNCHANGED <<approvals, deposits, claimed, credit, holdVars, regVars, matured, matHist>>
 
 SettleMaturity(claimant, ccbAddr, loan) ==
   /\ claimant \in Parties
@@ -356,7 +360,7 @@ SettleMaturity(claimant, ccbAddr, loan) ==
   /\ bal' = [bal EXCEPT ![claimant] = @ + F]
   /\ leak' = IF PublicFeePayer THEN leak \cup {claimant} ELSE leak
   /\ caller' = claimant
-  /\ UNCHANGED <<pending, allowance, allowanceLive, deposits, credit, approvals, mintedNul, pledgeVars,
+  /\ UNCHANGED <<pending, allowance, allowanceLive, deposits, credit, approvals, mintedNul, holdVars,
                  regVars, matured, origHist, forced>>
 
 -----------------------------------------------------------------------------
@@ -367,10 +371,11 @@ LendPledge(c, ccbAddr, l, f) ==
   /\ IF ccbAddr = "CCB"
        THEN /\ holder[l] = c                        \* pledge:holder
             /\ c \notin frozenInCcb                 \* freeze:pledger
-            /\ holder' = [holder EXCEPT ![l] = "Pledged"]  \* pledge:locks
-            /\ pledge' = [pledge EXCEPT ![l] = PledgeOf(c, "Lender", "Lending", TRUE)]  \* pledge:lender
+            /\ "Lending" \in custodians             \* custodian:approved-lending
+            /\ holder' = [holder EXCEPT ![l] = "OnHold"]  \* pledge:locks
+            /\ hold' = [hold EXCEPT ![l] = HoldOf(c, "Lending")]  \* hold:custodian
             /\ loanRec' = [loanRec EXCEPT ![l] = LoanOf(c, "Lender", f)]  \* loan:records
-       ELSE UNCHANGED <<holder, pledge, loanRec>>
+       ELSE UNCHANGED <<holder, hold, loanRec>>
   /\ c = "FIDC"                                     \* credit:taker
   /\ CriteriaBindCcb => ccbAddr = "CCB"             \* credit:ccb
   /\ f = Fee                                        \* credit:fee
@@ -381,26 +386,29 @@ LendPledge(c, ccbAddr, l, f) ==
   /\ UNCHANGED <<pending, allowance, allowanceLive, deposits, claimed, approvals, mintedNul, redeemed,
                  seized, regVars, matured, origHist, matHist>>
 
-DirectPledge(c, l, lender) ==
-  /\ lender \in PledgeTo
-  /\ holder[l] = c                                  \* auth:ccb-pledge
+\* CCB.hold, not through the Lending contract. The custodian k is a party: its own account (k = c), or
+\* another custodian contract that k controls and that c calls.
+DirectHold(c, l, k) ==
+  /\ k \in Parties
+  /\ k \in custodians                               \* custodian:approved-direct
+  /\ holder[l] = c                                  \* auth:ccb-hold
   /\ c \in Parties
-  /\ c \notin frozenInCcb                           \* freeze:direct-pledger
-  /\ holder' = [holder EXCEPT ![l] = "Pledged"]
-  /\ pledge' = [pledge EXCEPT ![l] = PledgeOf(c, lender, c, FALSE)]
+  /\ c \notin frozenInCcb                           \* freeze:direct-holder
+  /\ holder' = [holder EXCEPT ![l] = "OnHold"]
+  /\ hold' = [hold EXCEPT ![l] = HoldOf(c, k)]
   /\ caller' = c
   /\ UNCHANGED <<approvals, mintedNul, redeemed, seized, moneyVars, regVars, matured, origHist, matHist, lendVars>>
 
 LendRedeem(c, l) ==
-  /\ holder[l] = "Pledged"
-  /\ pledge[l].releaser = "Lending"                 \* pledge-lock:redeem
-  /\ pledge[l].pledger = c                          \* redeem:pledger
+  /\ holder[l] = "OnHold"
+  /\ hold[l].custodian = "Lending"                  \* hold-lock:redeem
+  /\ hold[l].holder = c                             \* redeem:pledger
   /\ loanRec[l].open /\ loanRec[l].pledger = c      \* redeem:record
   /\ c \notin frozenInMoney                         \* freeze:redeemer
   /\ bal[c] >= A + loanRec[l].fee
-  /\ bal' = [bal EXCEPT ![c] = @ - (A + loanRec[l].fee), ![pledge[l].lender] = @ + (A + loanRec[l].fee)]  \* redeem:pays-lender
-  /\ holder' = [holder EXCEPT ![l] = c]
-  /\ pledge' = [pledge EXCEPT ![l] = NoPledge]
+  /\ bal' = [bal EXCEPT ![c] = @ - (A + loanRec[l].fee), ![loanRec[l].lender] = @ + (A + loanRec[l].fee)]  \* redeem:pays-lender
+  /\ holder' = [holder EXCEPT ![l] = c]             \* redeem:to-pledger
+  /\ hold' = [hold EXCEPT ![l] = NoHold]
   /\ loanRec' = [loanRec EXCEPT ![l] = NoLoan]      \* redeem:closes-record
   /\ redeemed' = redeemed \cup {l}
   /\ caller' = c
@@ -408,24 +416,24 @@ LendRedeem(c, l) ==
                  seized, regVars, matured, origHist, matHist>>
 
 LendClaim(c, l) ==
-  /\ holder[l] = "Pledged"
-  /\ pledge[l].releaser = "Lending"                 \* pledge-lock:claim
-  /\ pledge[l].lender = c                           \* claim:lender
+  /\ holder[l] = "OnHold"
+  /\ hold[l].custodian = "Lending"                  \* hold-lock:claim
   /\ loanRec[l].open /\ loanRec[l].lender = c       \* claim:record
   /\ l \in matured                                  \* claim:after-maturity
-  /\ holder' = [holder EXCEPT ![l] = c]
-  /\ pledge' = [pledge EXCEPT ![l] = NoPledge]
+  /\ holder' = [holder EXCEPT ![l] = c]             \* claim:to-lender
+  /\ hold' = [hold EXCEPT ![l] = NoHold]
   /\ loanRec' = [loanRec EXCEPT ![l] = NoLoan]      \* claim:closes-record
   /\ seized' = seized \cup {l}
   /\ caller' = c
   /\ UNCHANGED <<approvals, mintedNul, redeemed, moneyVars, regVars, matured, origHist, matHist>>
 
-DirectReleasePledge(c, l, to) ==
-  /\ holder[l] = "Pledged"
-  /\ pledge[l].releaser = c                         \* pledge-lock:caller
-  /\ to \in {pledge[l].pledger, pledge[l].lender}   \* release:to
+\* CCB.redeem, not through the Lending contract. The contract does not check the recipient.
+DirectRedeem(c, l, to) ==
+  /\ holder[l] = "OnHold"
+  /\ hold[l].custodian = c                          \* hold-lock:caller
+  /\ to \in RedeemTo
   /\ holder' = [holder EXCEPT ![l] = to]
-  /\ pledge' = [pledge EXCEPT ![l] = NoPledge]
+  /\ hold' = [hold EXCEPT ![l] = NoHold]
   /\ caller' = c
   /\ UNCHANGED <<approvals, mintedNul, redeemed, seized, moneyVars, regVars, matured, origHist, matHist, lendVars>>
 
@@ -448,9 +456,9 @@ ForceClose(l) ==
 
 LendingStep ==
   \/ \E c \in Callers, k \in CcbAddrs, l \in Loans, f \in FeeChoices : LendPledge(c, k, l, f)
-  \/ \E c \in Callers, l \in Loans, to \in Parties : DirectPledge(c, l, to)
+  \/ \E c \in Callers, l \in Loans, k \in Parties : DirectHold(c, l, k)
   \/ \E c \in Callers, l \in Loans : LendRedeem(c, l) \/ LendClaim(c, l)
-  \/ \E c \in Callers, l \in Loans, to \in Parties : DirectReleasePledge(c, l, to)
+  \/ \E c \in Callers, l \in Loans, to \in Parties : DirectRedeem(c, l, to)
   \/ CancelCredit
   \/ \E l \in Loans : ForceClose(l)
 
@@ -460,25 +468,37 @@ FreezeMoney(p) ==
   /\ RegulatorActs /\ p \in Freezable /\ p \notin frozenInMoney
   /\ frozenInMoney' = frozenInMoney \cup {p}
   /\ caller' = "Regulator"
-  /\ UNCHANGED <<frozenInCcb, moneyVars, ccbVars, matured, origHist, matHist>>
+  /\ UNCHANGED <<frozenInCcb, custodians, moneyVars, ccbVars, matured, origHist, matHist>>
 
 UnfreezeMoney(p) ==
   /\ RegulatorActs /\ p \in frozenInMoney
   /\ frozenInMoney' = frozenInMoney \ {p}
   /\ caller' = "Regulator"
-  /\ UNCHANGED <<frozenInCcb, moneyVars, ccbVars, matured, origHist, matHist>>
+  /\ UNCHANGED <<frozenInCcb, custodians, moneyVars, ccbVars, matured, origHist, matHist>>
 
 FreezeCCB(p) ==
   /\ RegulatorActs /\ p \in Freezable /\ p \notin frozenInCcb
   /\ frozenInCcb' = frozenInCcb \cup {p}
   /\ caller' = "Regulator"
-  /\ UNCHANGED <<frozenInMoney, moneyVars, ccbVars, matured, origHist, matHist>>
+  /\ UNCHANGED <<frozenInMoney, custodians, moneyVars, ccbVars, matured, origHist, matHist>>
 
 UnfreezeCCB(p) ==
   /\ RegulatorActs /\ p \in frozenInCcb
   /\ frozenInCcb' = frozenInCcb \ {p}
   /\ caller' = "Regulator"
-  /\ UNCHANGED <<frozenInMoney, moneyVars, ccbVars, matured, origHist, matHist>>
+  /\ UNCHANGED <<frozenInMoney, custodians, moneyVars, ccbVars, matured, origHist, matHist>>
+
+ApproveCustodian(x) ==
+  /\ RegulatorActs /\ x \in Approvable /\ x \notin custodians
+  /\ custodians' = custodians \cup {x}
+  /\ caller' = "Regulator"
+  /\ UNCHANGED <<frozenInMoney, frozenInCcb, moneyVars, ccbVars, matured, origHist, matHist>>
+
+RevokeCustodian(x) ==
+  /\ RegulatorActs /\ x \in Approvable /\ x \in custodians
+  /\ custodians' = custodians \ {x}
+  /\ caller' = "Regulator"
+  /\ UNCHANGED <<frozenInMoney, frozenInCcb, moneyVars, ccbVars, matured, origHist, matHist>>
 
 ForceCancel(n) ==
   /\ RegulatorActs
@@ -518,14 +538,15 @@ ForceTransferCCB(l, to) ==
   /\ to \in Buyers \cup {"Regulator"} /\ to # holder[l]
   /\ holder' = [holder EXCEPT ![l] = to]
   /\ caller' = "Regulator"
-  /\ UNCHANGED <<approvals, mintedNul, pledgeVars, moneyVars, regVars, matured, origHist, matHist>>
+  /\ UNCHANGED <<approvals, mintedNul, holdVars, moneyVars, regVars, matured, origHist, matHist>>
 
-ForceReleasePledge(l, to) ==
+\* CCB.force_redeem. It ends a hold. It is not the "Force redeem" sequence of REGULATOR.md.
+ForceEndHold(l, to) ==
   /\ RegulatorActs
-  /\ holder[l] = "Pledged"
+  /\ holder[l] = "OnHold"
   /\ to \in Buyers \cup {"Regulator"} \cup Lenders
   /\ holder' = [holder EXCEPT ![l] = to]
-  /\ pledge' = [pledge EXCEPT ![l] = NoPledge]
+  /\ hold' = [hold EXCEPT ![l] = NoHold]
   /\ caller' = "Regulator"                          \* forced:regulator
   /\ UNCHANGED <<approvals, mintedNul, redeemed, seized, moneyVars, regVars, matured, origHist, matHist>>
 
@@ -535,7 +556,8 @@ RegulatorStep ==
   \/ \E d \in Markers, to \in Parties : ForceReleaseRepayment(d, to)
   \/ \E from, to \in Parties, a \in TransferAmounts : ForceTransferMoney(from, to, a)
   \/ \E l \in Loans, to \in Parties : ForceTransferCCB(l, to)
-  \/ \E l \in Loans, to \in Parties : ForceReleasePledge(l, to)
+  \/ \E l \in Loans, to \in Parties : ForceEndHold(l, to)
+  \/ \E x \in Addresses : ApproveCustodian(x) \/ RevokeCustodian(x)
 
 -----------------------------------------------------------------------------
 
@@ -594,11 +616,11 @@ TypeOK ==
   /\ Markers \subseteq DepositMarkers
   /\ deposits \subseteq Markers /\ claimed \subseteq deposits
   /\ frozenInMoney \subseteq Parties /\ frozenInCcb \subseteq Parties
+  /\ custodians \subseteq Addresses
   /\ approvals \subseteq Approvals
   /\ mintedNul \subseteq Loans
-  /\ holder \in [Loans -> Parties \cup {"None", "Burnt", "Pledged"}]
-  /\ \A l \in Loans : pledge[l] \in [pledger : PartyOrNone, lender : PartyOrNone,
-                                      releaser : Addresses \cup {NoParty}, funded : BOOLEAN]
+  /\ holder \in [Loans -> Parties \cup {"None", "Burnt", "OnHold"}]
+  /\ \A l \in Loans : hold[l] \in [holder : PartyOrNone, custodian : Addresses \cup {NoParty}]
   /\ credit \in Nat
   /\ redeemed \subseteq Loans /\ seized \subseteq Loans
   /\ matured \subseteq Loans
@@ -724,7 +746,7 @@ Claimable(d) ==
   \/ d.ccb # "CCB"
   \/ /\ d.amount = F
      /\ \/ holder[d.loan] \in Parties
-        \/ holder[d.loan] = "Pledged"
+        \/ holder[d.loan] = "OnHold"
         \/ (holder[d.loan] = "None" /\ d.loan \notin mintedNul)
 StuckDepositStaysStuck ==
   [][ \/ caller' = "Regulator"
@@ -732,41 +754,60 @@ StuckDepositStaysStuck ==
 
 -----------------------------------------------------------------------------
 
-PledgeConsistent == \A l \in Loans : (holder[l] = "Pledged") <=> (pledge[l] # NoPledge)
+HoldConsistent == \A l \in Loans : (holder[l] = "OnHold") <=> (hold[l] # NoHold)
 
-Unlocked(l) == holder[l] = "Pledged" /\ holder'[l] # "Pledged"
+Unlocked(l) == holder[l] = "OnHold" /\ holder'[l] # "OnHold"
 
-ReleaseToPledgerOrLender ==
+HoldNeedsApprovedCustodian ==
+  [][ \A l \in Loans : (holder[l] # "OnHold" /\ holder'[l] = "OnHold")
+         => hold'[l].custodian \in custodians ]_vars
+
+OnlyTheRegulatorChangesCustodians ==
+  [][ custodians' # custodians => caller' = "Regulator" ]_vars
+
+CustodianCanEndHold(l) ==
+  IF hold[l].custodian = "Lending"
+    THEN /\ (loanRec[l].open /\ l \in matured) => ENABLED LendClaim(loanRec[l].lender, l)
+         /\ (/\ loanRec[l].open /\ hold[l].holder \notin frozenInMoney
+             /\ bal[hold[l].holder] >= A + loanRec[l].fee) => ENABLED LendRedeem(hold[l].holder, l)
+    ELSE \E to \in RedeemTo : ENABLED DirectRedeem(hold[l].custodian, l, to)
+
+RevocationDoesNotStopARedeem ==
+  \A l \in Loans : (holder[l] = "OnHold" /\ hold[l].custodian \notin custodians) => CustodianCanEndHold(l)
+
+HoldEndsByCustodian ==
   [][ \A l \in Loans : Unlocked(l) =>
         \/ caller' = "Regulator"
-        \/ holder'[l] \in {pledge[l].pledger, pledge[l].lender} ]_vars
+        \/ hold[l].custodian = "Lending"
+        \/ caller' = hold[l].custodian ]_vars
+
+LendingReleasesToPledgerOrLender ==
+  [][ \A l \in Loans : (Unlocked(l) /\ hold[l].custodian = "Lending") =>
+        \/ caller' = "Regulator"
+        \/ (loanRec[l].open /\ holder'[l] \in {loanRec[l].pledger, loanRec[l].lender}) ]_vars
 
 PledgerProtected ==
-  [][ \A l \in Loans : (Unlocked(l) /\ pledge[l].releaser = "Lending") =>
+  [][ \A l \in Loans : (Unlocked(l) /\ hold[l].custodian = "Lending") =>
         \/ caller' = "Regulator"
-        \/ (holder'[l] = pledge[l].pledger /\ caller' = pledge[l].pledger)
-        \/ (holder'[l] = pledge[l].lender /\ caller' = pledge[l].lender /\ l \in matured) ]_vars
-
-ReleaseByReleaser ==
-  [][ \A l \in Loans : Unlocked(l) =>
-        \/ caller' = "Regulator"
-        \/ pledge[l].releaser = "Lending"
-        \/ caller' = pledge[l].releaser ]_vars
+        \/ (holder'[l] = hold[l].holder /\ caller' = hold[l].holder)
+        \/ (/\ loanRec[l].open /\ holder'[l] = loanRec[l].lender /\ caller' = loanRec[l].lender
+            /\ l \in matured) ]_vars
 
 LenderProtected ==
-  [][ \A l \in Loans : (Unlocked(l) /\ pledge[l].funded /\ holder'[l] # pledge[l].lender) =>
+  [][ \A l \in Loans : (Unlocked(l) /\ hold[l].custodian = "Lending") =>
         \/ caller' = "Regulator"
-        \/ bal'[pledge[l].lender] = bal[pledge[l].lender] + R ]_vars
+        \/ (loanRec[l].open /\ holder'[l] = loanRec[l].lender)
+        \/ (loanRec[l].open /\ bal'[loanRec[l].lender] = bal[loanRec[l].lender] + R) ]_vars
 
-LoanMatchesPledge ==
+LoanMatchesHold ==
   \A l \in Loans :
-    /\ loanRec[l].open <=> (pledge[l] # NoPledge /\ pledge[l].releaser = "Lending")
+    /\ loanRec[l].open <=> (hold[l] # NoHold /\ hold[l].custodian = "Lending")
     /\ loanRec[l].open =>
-          /\ loanRec[l].pledger = pledge[l].pledger /\ loanRec[l].lender = pledge[l].lender
+          /\ loanRec[l].pledger = hold[l].holder /\ loanRec[l].lender \in Lenders
           /\ loanRec[l].fee = Fee
 
 PartiesKeepTheRecord ==
-  [][ (LoanMatchesPledge /\ caller' \notin {"Regulator", LendingAuthority}) => LoanMatchesPledge' ]_vars
+  [][ (LoanMatchesHold /\ caller' \notin {"Regulator", LendingAuthority}) => LoanMatchesHold' ]_vars
 
 OnlyTheLendingAuthorityClosesALoanAlone ==
   [][ \A l \in Loans : (loanRec[l].open /\ ~loanRec'[l].open /\ holder'[l] = holder[l])
@@ -778,9 +819,9 @@ AdvanceNeedsPledge ==
         \/ /\ caller' = "FIDC"
            /\ credit' = credit - A /\ bal'["FIDC"] = bal["FIDC"] + A
            /\ \E l \in Loans :
-                 /\ holder[l] = "FIDC" /\ holder'[l] = "Pledged" /\ l \notin matured
-                 /\ pledge'[l] = PledgeOf("FIDC", "Lender", "Lending", TRUE)
-                 /\ loanRec'[l].open /\ loanRec'[l].fee = Fee ]_vars
+                 /\ holder[l] = "FIDC" /\ holder'[l] = "OnHold" /\ l \notin matured
+                 /\ hold'[l] = HoldOf("FIDC", "Lending")
+                 /\ loanRec'[l] = LoanOf("FIDC", "Lender", Fee) ]_vars
 
 -----------------------------------------------------------------------------
 
@@ -843,16 +884,33 @@ W_NoCloseAfterRedeem == ~(AllClosed /\ redeemed = Loans)
 
 W_FrozenFidcKeepsCollateral == ~ \E l \in seized : "FIDC" \in frozenInMoney
 
-W_FrozenPledgerKeepsPledge ==
-  [][ \A l \in Loans : (Unlocked(l) /\ pledge[l].pledger \in frozenInCcb /\ caller' # "Regulator")
-         => holder'[l] = pledge[l].pledger ]_vars
+W_FrozenHolderKeepsHold ==
+  [][ \A l \in Loans : (Unlocked(l) /\ hold[l].holder \in frozenInCcb /\ caller' # "Regulator")
+         => holder'[l] = hold[l].holder ]_vars
 
-W_RegulatorNeverReleasesPledge == [][ \A l \in Loans : Unlocked(l) => caller' # "Regulator" ]_vars
+W_RegulatorNeverEndsAHold == [][ \A l \in Loans : Unlocked(l) => caller' # "Regulator" ]_vars
 
 W_AdvanceNeedsRealCcb ==
-  [][ credit' < credit /\ caller' # "Lender" => \E l \in Loans : holder'[l] = "Pledged" /\ holder[l] # "Pledged" ]_vars
+  [][ credit' < credit /\ caller' # "Lender" => \E l \in Loans : holder'[l] = "OnHold" /\ holder[l] # "OnHold" ]_vars
 
-W_RecordAlwaysMatches == LoanMatchesPledge
+W_RecordAlwaysMatches == LoanMatchesHold
+
+W_HoldEndsWithHolderOrLender ==
+  [][ \A l \in Loans : (Unlocked(l) /\ caller' # "Regulator")
+         => holder'[l] \in {hold[l].holder, loanRec[l].lender} ]_vars
+
+W_NoHoldWithoutTheLendingContract ==
+  \A l \in Loans : holder[l] = "OnHold" => hold[l].custodian = "Lending"
+
+W_NoHoldOfARevokedCustodian ==
+  \A l \in Loans : holder[l] = "OnHold" => hold[l].custodian \in custodians
+
+W_RevokedCustodianCannotRedeem ==
+  [][ \A l \in Loans : Unlocked(l) => (caller' = "Regulator" \/ hold[l].custodian \in custodians) ]_vars
+
+NoLendingHold == \A l \in Loans : hold[l].custodian # "Lending"
+W_RevocationIsFinal ==
+  []((("Lending" \notin custodians) /\ NoLendingHold) => []NoLendingHold)
 
 W_AuthorityNeverClosesALoan ==
   [][ \A l \in Loans : (loanRec[l].open /\ ~loanRec'[l].open) => holder'[l] # holder[l] ]_vars

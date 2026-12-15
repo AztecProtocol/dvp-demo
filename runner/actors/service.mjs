@@ -45,6 +45,10 @@ const admin = {
     if (assetAuthorities[asset] !== actor) throw Error('Wrong authority');
     return call('keys/' + asset, asset, 'publish_regulator_keys');
   },
+  custodian: () => {
+    if (assetAuthorities.ccb !== actor) throw Error('Wrong authority');
+    return call('custodian/ccb/lending', 'ccb', 'approve_custodian', address('lending'));
+  },
   request: requestRegistration,
   admit: ({ asset, registrants }) => admitAll(asset, registrants),
   verify: verifyRegistration,
